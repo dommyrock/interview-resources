@@ -1,0 +1,1021 @@
+<title>Architecture Interview Questions</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Schibsted+Grotesk:wght@500;700;800&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&display=swap">
+<style>
+/* Layout: sticky filter bar, question index on the left, one reading column on the right. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --sunken: #eef0f4;
+  --fg: #171a21;
+  --muted: #586070;
+  --line: #dde1e8;
+  --accent: #1f5fbf;
+  --accent-soft: #e9f0fb;
+  --accent-ink: #184b97;
+  --basic: #2f7a4b; --basic-soft: #e4f2e9;
+  --inter: #93570a; --inter-soft: #faefdc;
+  --adv: #6a3fb8; --adv-soft: #eee7fa;
+  --ok: #2f7a4b; --ok-soft: #e4f2e9;
+  --bad: #b42318; --bad-soft: #fce8e6;
+  --cond: #93570a; --cond-soft: #faefdc;
+  --code-bg: #f0f2f6;
+  --code-fg: #1d2129;
+  --c-kw: #8a2a6b; --c-ty: #0b6675; --c-str: #2f6a1f; --c-com: #6b7280;
+  --c-num: #9a4d00; --c-fn: #1f4fbf; --c-mac: #7a3fb8; --c-attr: #85570a; --c-life: #b4441c;
+  --f-display: "Schibsted Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-body: "Source Sans 3", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --surface: #161a20; --sunken: #1b2027; --fg: #e7e9ee; --muted: #9aa2b1; --line: #2a3039;
+    --accent: #84aaf5; --accent-soft: #172338; --accent-ink: #b7cdf9;
+    --basic: #72cf98; --basic-soft: #14291d; --inter: #f0b65c; --inter-soft: #2d2412; --adv: #b89ff5; --adv-soft: #231d37;
+    --ok: #72cf98; --ok-soft: #14291d; --bad: #f28b82; --bad-soft: #361a18; --cond: #f0b65c; --cond-soft: #2d2412;
+    --code-bg: #12161c; --code-fg: #dde1e8;
+    --c-kw: #e28bc8; --c-ty: #6fd0dc; --c-str: #9ad37a; --c-com: #7f8796;
+    --c-num: #f0a45e; --c-fn: #8fb4ff; --c-mac: #c4a3f7; --c-attr: #e6c07b; --c-life: #f0875f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --surface: #161a20; --sunken: #1b2027; --fg: #e7e9ee; --muted: #9aa2b1; --line: #2a3039;
+  --accent: #84aaf5; --accent-soft: #172338; --accent-ink: #b7cdf9;
+  --basic: #72cf98; --basic-soft: #14291d; --inter: #f0b65c; --inter-soft: #2d2412; --adv: #b89ff5; --adv-soft: #231d37;
+  --ok: #72cf98; --ok-soft: #14291d; --bad: #f28b82; --bad-soft: #361a18; --cond: #f0b65c; --cond-soft: #2d2412;
+  --code-bg: #12161c; --code-fg: #dde1e8;
+  --c-kw: #e28bc8; --c-ty: #6fd0dc; --c-str: #9ad37a; --c-com: #7f8796;
+  --c-num: #f0a45e; --c-fn: #8fb4ff; --c-mac: #c4a3f7; --c-attr: #e6c07b; --c-life: #f0875f;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 76px); }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--f-body);
+  font-size: 17px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+body::before {
+  content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px);
+  z-index: 10; background: var(--surface);
+}
+a { color: var(--accent-ink); text-underline-offset: 2px; }
+a:hover { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+code, pre { font-variant-ligatures: none; }
+code { font-family: var(--f-mono); font-size: 0.84em; background: var(--sunken); padding: 0.08em 0.32em; border-radius: 4px; }
+.gutter { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 1240px; margin: 0 auto; }
+
+/* Header */
+.masthead { background: var(--surface); border-bottom: 1px solid var(--line); padding-block: 40px 28px; }
+.eyebrow { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-ink); margin: 0 0 10px; }
+h1 { font-family: var(--f-display); font-weight: 800; font-size: clamp(32px, 5vw, 48px); line-height: 1.05; letter-spacing: -0.02em; margin: 0 0 14px; text-wrap: balance; }
+.lede { max-width: 64ch; color: var(--muted); font-size: 18px; margin: 0 0 20px; }
+.meta { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: baseline; font-size: 14px; color: var(--muted); }
+.meta a { white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 18px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--muted); }
+.legend li { display: flex; gap: 8px; align-items: baseline; }
+
+/* Level pill */
+.lv { display: inline-block; font-family: var(--f-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; white-space: nowrap; line-height: 1.6; }
+.lv-basic { color: var(--basic); background: var(--basic-soft); }
+.lv-intermediate { color: var(--inter); background: var(--inter-soft); }
+.lv-advanced { color: var(--adv); background: var(--adv-soft); }
+
+/* Toolbar */
+.toolbar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); padding-block: 10px; }
+.toolbar .wrap { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.search { flex: 1 1 220px; min-width: 0; position: relative; }
+.search input { width: 100%; font: inherit; font-size: 15px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px 7px 34px; }
+.search input::placeholder { color: var(--muted); }
+.search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); }
+.seg button { font: inherit; font-size: 14px; color: var(--muted); background: none; border: 0; padding: 6px 11px; cursor: pointer; white-space: nowrap; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--fg); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.seg button:hover { color: var(--fg); }
+.count { font-family: var(--f-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; white-space: nowrap; }
+
+/* Body layout */
+.layout { display: grid; grid-template-columns: 1fr; gap: 24px; padding-block: 24px 80px; }
+@media (min-width: 980px) { .layout { grid-template-columns: 250px minmax(0, 1fr); gap: 48px; } }
+.toc { font-size: 14px; min-width: 0; }
+.toc summary { cursor: pointer; font-family: var(--f-display); font-weight: 700; padding: 8px 0; }
+@media (min-width: 980px) {
+  .toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 72px); align-self: start; max-height: calc(100vh - 96px); overflow-y: auto; padding-right: 6px; }
+  .toc summary { display: none; }
+}
+.toc ol { list-style: none; margin: 0; padding: 0; }
+.toc .toc-sec { margin: 0 0 16px; }
+.toc .toc-sec > span { display: block; font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px; }
+.toc a { display: grid; grid-template-columns: 22px 1fr 8px; gap: 6px; align-items: baseline; text-decoration: none; color: var(--fg); padding: 3px 6px; border-radius: 6px; line-height: 1.35; }
+.toc a:hover { background: var(--sunken); }
+.toc a.current { background: var(--accent-soft); color: var(--accent-ink); }
+.toc .n { font-family: var(--f-mono); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.toc .dot { width: 7px; height: 7px; border-radius: 50%; align-self: center; }
+.dot-basic { background: var(--basic); } .dot-intermediate { background: var(--inter); } .dot-advanced { background: var(--adv); }
+
+main { min-width: 0; }
+.sec { margin: 0 0 24px; }
+.sec-head { display: flex; gap: 14px; align-items: baseline; border-bottom: 2px solid var(--fg); padding-bottom: 8px; margin: 8px 0 0; }
+.sec-head .sn { font-family: var(--f-mono); font-size: 13px; color: var(--accent-ink); }
+.sec-head h2 { font-family: var(--f-display); font-weight: 800; font-size: 26px; letter-spacing: -0.01em; margin: 0; }
+
+/* Question */
+.q { padding: 28px 0 30px; border-bottom: 1px solid var(--line); }
+.q-head { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 14px; align-items: baseline; }
+.q-num { font-family: var(--f-mono); font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 2ch; }
+.q-num a { color: inherit; text-decoration: none; }
+.q-num a:hover { color: var(--accent); }
+.q h3 { font-family: var(--f-display); font-weight: 700; font-size: 22px; line-height: 1.25; letter-spacing: -0.005em; margin: 0; text-wrap: balance; }
+.q h3 code { font-size: 0.82em; }
+@media (max-width: 560px) { .q-head { grid-template-columns: auto 1fr; } .q-head .lv { grid-column: 2; justify-self: start; } }
+.short { margin: 16px 0 0; background: var(--accent-soft); border-radius: 10px; padding: 14px 18px 16px; }
+.short .short-label { font-family: var(--f-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-ink); margin: 0 0 4px; }
+.short p { margin: 0; font-size: 17.5px; line-height: 1.55; }
+.short code { background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.reveal { display: none; margin: 16px 0 0; font: inherit; font-size: 15px; font-weight: 600; color: var(--accent-ink); background: var(--accent-soft); border: 1px dashed var(--accent); border-radius: 10px; padding: 12px 18px; width: 100%; text-align: left; cursor: pointer; }
+.details { margin-top: 18px; }
+.details > * { max-width: 72ch; }
+.details > .hl, .details > figure, .details > .table-wrap, .details > .xg { max-width: none; }
+.details p { margin: 0 0 12px; }
+.details ul, .details ol { margin: 0 0 14px; padding-left: 22px; }
+.details li { margin: 0 0 6px; }
+.details li::marker { color: var(--muted); }
+.details strong { font-weight: 600; }
+.details p > strong:first-child { font-family: var(--f-display); font-weight: 700; }
+.docs { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.docs li { margin: 0; }
+.docs a { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; text-decoration: none; color: var(--fg); border: 1px solid var(--line); background: var(--surface); padding: 4px 10px; border-radius: 999px; }
+.docs a:hover { border-color: var(--accent); color: var(--accent-ink); }
+.docs a::after { content: "\2197"; font-size: 11px; color: var(--muted); }
+.docs-label { font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); align-self: center; margin-right: 2px; }
+
+/* View modes */
+.view-short .q .details { display: none; }
+.view-quiz .q:not(.revealed) .short, .view-quiz .q:not(.revealed) .details { display: none; }
+.view-quiz .q:not(.revealed) .reveal { display: block; }
+
+/* Code */
+.hl { position: relative; margin: 6px 0 16px; background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px; }
+.hl pre { margin: 0; padding: 14px 16px; overflow-x: auto; font-family: var(--f-mono); font-size: 13.5px; line-height: 1.6; color: var(--code-fg); tab-size: 4; }
+.hl code { background: none; padding: 0; font-size: inherit; border-radius: 0; }
+.copy { position: absolute; top: 8px; right: 8px; font: inherit; font-family: var(--f-mono); font-size: 11px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.hl:hover .copy, .copy:focus-visible { opacity: 1; }
+@media (hover: none) { .copy { opacity: 1; } }
+.hl .k, .hl .kd, .hl .kn, .hl .kr, .hl .kp, .hl .kc, .hl .bp, .hl .ow { color: var(--c-kw); }
+.hl .kt, .hl .nc, .hl .nb, .hl .nt { color: var(--c-ty); }
+.hl .nf, .hl .nv, .hl .vi { color: var(--c-fn); }
+.hl .fm, .hl .nd { color: var(--c-mac); }
+.hl .s, .hl .s1, .hl .s2, .hl .sc, .hl .se, .hl .sa, .hl .sb, .hl .sh, .hl .dl { color: var(--c-str); }
+.hl .si { color: var(--c-attr); }
+.hl .m, .hl .mi, .hl .mf, .hl .mh, .hl .mb, .hl .mo, .hl .il { color: var(--c-num); }
+.hl .c, .hl .c1, .hl .cm, .hl .cs, .hl .sd, .hl .ch { color: var(--c-com); font-style: italic; }
+.hl .cp, .hl .cpf { color: var(--c-attr); }
+.hl .na { color: var(--c-life); }
+.hl .err { color: inherit; background: none; border: 0; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; margin: 6px 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 15px; line-height: 1.45; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { font-family: var(--f-display); font-weight: 700; font-size: 14px; background: var(--sunken); white-space: nowrap; }
+td:first-child { font-weight: 600; }
+td code, th code { white-space: nowrap; }
+.pill { display: inline-block; font-family: var(--f-mono); font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 6px; white-space: nowrap; }
+.pill code { background: none; padding: 0; font-size: inherit; }
+.pill-ok { color: var(--ok); background: var(--ok-soft); }
+.pill-bad { color: var(--bad); background: var(--bad-soft); }
+.pill-cond { color: var(--cond); background: var(--cond-soft); }
+
+/* Diagrams */
+figure { margin: 8px 0 18px; }
+figure.diagram { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto; }
+figure.diagram pre.mermaid { margin: 0; background: none; font-family: var(--f-body); text-align: center; min-width: 0; }
+figcaption { font-size: 14px; color: var(--muted); margin-top: 10px; max-width: 72ch; }
+
+/* Stage strip infographics */
+.xg { margin: 8px 0 20px; }
+.xg-title { font-family: var(--f-display); font-weight: 700; font-size: 16px; margin: 0 0 10px; }
+.stages { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; counter-reset: st; }
+.stage { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 0 12px; }
+.stage-rail { display: flex; flex-direction: column; align-items: center; }
+.stage-rail .num { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-family: var(--f-mono); font-size: 12px; font-weight: 600; background: var(--surface); border: 1.5px solid var(--accent); color: var(--accent-ink); flex: none; }
+.stage-rail .line { width: 2px; flex: 1; background: var(--line); margin: 2px 0; }
+.stage:last-child .stage-rail .line { display: none; }
+.stage-body { padding: 2px 0 18px; min-width: 0; }
+.stage-top { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.stage-name { font-family: var(--f-display); font-weight: 700; font-size: 16px; }
+.stage-tag { font-family: var(--f-mono); font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+.stage-tag.host { color: var(--accent-ink); border-color: var(--accent); }
+.stage-note { font-size: 15px; color: var(--muted); margin: 2px 0 6px; }
+.stage .hl { margin: 4px 0 0; }
+.stage .hl pre { font-size: 12.5px; padding: 10px 14px; }
+
+/* SVG figures */
+.svgfig { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto; }
+.svgfig svg { display: block; width: 100%; max-width: 760px; min-width: 520px; height: auto; margin: 0 auto; color: var(--fg); font-family: var(--f-mono); }
+.svgfig .box { fill: var(--surface); stroke: currentColor; stroke-width: 1.5; }
+.svgfig .field { fill: var(--sunken); stroke: var(--line); stroke-width: 1; }
+.svgfig .wire { fill: none; stroke: currentColor; stroke-width: 1.8; }
+.svgfig .wire-bad { fill: none; stroke: var(--bad); stroke-width: 1.8; stroke-dasharray: 5 4; }
+.svgfig .ghost { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.svgfig .t { fill: currentColor; font-size: 13px; }
+.svgfig .t-muted { fill: var(--muted); font-size: 12px; }
+.svgfig .t-bad { fill: var(--bad); font-size: 12px; }
+.svgfig .t-head { fill: currentColor; font-size: 13px; font-weight: 600; }
+.svgfig .head-ok { fill: currentColor; }
+.svgfig .head-bad { fill: var(--bad); }
+
+/* Timeline grid (expand / contract) */
+.tl td, .tl th { min-width: 150px; }
+.tl td:first-child, .tl th:first-child { min-width: 110px; }
+.tl .cell-ok { color: var(--ok); }
+.tl .cell-bad { color: var(--bad); }
+
+/* Changes appendix */
+.changes .sec-head h2 { font-size: 22px; }
+.changes p { max-width: 72ch; }
+
+.empty { padding: 40px 0; color: var(--muted); font-size: 17px; }
+.foot { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-block: 24px 40px; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+@media (max-width: 560px) {
+  body { font-size: 16px; }
+  .short p { font-size: 16.5px; }
+  .q h3 { font-size: 20px; }
+  .count { margin-left: 0; }
+}
+</style>
+
+<div class="masthead gutter">
+  <div class="wrap">
+    <p class="eyebrow">Interview guide · Architecture</p>
+    <h1>Architecture interview questions</h1>
+    <p class="lede">From TDD to transaction isolation. Each question opens with the short answer we want to hear from a candidate, in their own words. Below it the interviewer gets the details: diagrams, trade-off tables, follow-ups and links.</p>
+    <div class="meta"><span>20 questions · 3 sections</span><span>Source: <a href="https://github.com/dommyrock/interview-resources/blob/main/interview_questions_architecture.md" target="_blank" rel="noopener"><code>interview_questions_architecture.md</code></a></span><a href="https://claude.ai/artifact/T8utwrMAVDWVQU35nkfZFG" target="_blank" rel="noopener">Rust interview questions</a></div>
+    <ul class="legend"><li><span class="lv lv-basic">basic</span><span>7 · any backend engineer</span></li><li><span class="lv lv-intermediate">intermediate</span><span>7 · has designed and run services in production</span></li><li><span class="lv lv-advanced">advanced</span><span>6 · has designed distributed systems and owned their failure modes</span></li></ul>
+  </div>
+</div>
+
+<div class="toolbar gutter" role="search">
+  <div class="wrap">
+    <label class="search" for="q-search">
+      <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="11" y1="11" x2="15" y2="15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <input id="q-search" type="search" placeholder="Search questions, answers, code  ( / )" autocomplete="off" aria-label="Search questions">
+    </label>
+    <div class="seg" role="group" aria-label="Filter by level" id="level-seg">
+      <button type="button" data-level="all" aria-pressed="true">All</button>
+      <button type="button" data-level="basic" aria-pressed="false">Basic</button>
+      <button type="button" data-level="intermediate" aria-pressed="false">Intermediate</button>
+      <button type="button" data-level="advanced" aria-pressed="false">Advanced</button>
+    </div>
+    <div class="seg" role="group" aria-label="What to show" id="view-seg">
+      <button type="button" data-view="full" aria-pressed="true" title="Short answer plus details, code and diagrams">Full</button>
+      <button type="button" data-view="short" aria-pressed="false" title="Only the short answers and doc links">Short answers</button>
+      <button type="button" data-view="quiz" aria-pressed="false" title="Hide answers until you reveal them">Quiz</button>
+    </div>
+    <span class="count" id="match-count" aria-live="polite"></span>
+  </div>
+</div>
+
+<div class="gutter">
+  <div class="wrap layout">
+    <details class="toc" id="toc">
+      <summary>Contents</summary>
+      <nav aria-label="Questions"><ol><li class="toc-sec"><span>1 · Engineering practice</span><ol><li><a href="#q1" data-q="q1"><span class="n">1</span><span>TDD</span><span class="dot dot-basic" aria-hidden="true"></span></a></li><li><a href="#q2" data-q="q2"><span class="n">2</span><span>CI/CD on GitHub</span><span class="dot dot-basic" aria-hidden="true"></span></a></li><li><a href="#q3" data-q="q3"><span class="n">3</span><span>Databases and migrations</span><span class="dot dot-basic" aria-hidden="true"></span></a></li><li><a href="#q4" data-q="q4"><span class="n">4</span><span>REST, gRPC, protobuf</span><span class="dot dot-basic" aria-hidden="true"></span></a></li><li><a href="#q5" data-q="q5"><span class="n">5</span><span>TLS and certificates</span><span class="dot dot-basic" aria-hidden="true"></span></a></li><li><a href="#q6" data-q="q6"><span class="n">6</span><span>Idempotency</span><span class="dot dot-basic" aria-hidden="true"></span></a></li><li><a href="#q7" data-q="q7"><span class="n">7</span><span>Caching</span><span class="dot dot-basic" aria-hidden="true"></span></a></li></ol></li><li class="toc-sec"><span>2 · Service design</span><ol><li><a href="#q8" data-q="q8"><span class="n">8</span><span>Microservices</span><span class="dot dot-intermediate" aria-hidden="true"></span></a></li><li><a href="#q9" data-q="q9"><span class="n">9</span><span>Domain-Driven Design</span><span class="dot dot-intermediate" aria-hidden="true"></span></a></li><li><a href="#q10" data-q="q10"><span class="n">10</span><span>Hexagonal architecture</span><span class="dot dot-intermediate" aria-hidden="true"></span></a></li><li><a href="#q11" data-q="q11"><span class="n">11</span><span>Message brokers</span><span class="dot dot-intermediate" aria-hidden="true"></span></a></li><li><a href="#q12" data-q="q12"><span class="n">12</span><span>CQRS</span><span class="dot dot-intermediate" aria-hidden="true"></span></a></li><li><a href="#q13" data-q="q13"><span class="n">13</span><span>Observability</span><span class="dot dot-intermediate" aria-hidden="true"></span></a></li><li><a href="#q14" data-q="q14"><span class="n">14</span><span>Testing in production</span><span class="dot dot-intermediate" aria-hidden="true"></span></a></li></ol></li><li class="toc-sec"><span>3 · Distributed systems</span><ol><li><a href="#q15" data-q="q15"><span class="n">15</span><span>Zero-downtime migrations</span><span class="dot dot-advanced" aria-hidden="true"></span></a></li><li><a href="#q16" data-q="q16"><span class="n">16</span><span>Transactional outbox</span><span class="dot dot-advanced" aria-hidden="true"></span></a></li><li><a href="#q17" data-q="q17"><span class="n">17</span><span>2PC vs sagas</span><span class="dot dot-advanced" aria-hidden="true"></span></a></li><li><a href="#q18" data-q="q18"><span class="n">18</span><span>CAP and PACELC</span><span class="dot dot-advanced" aria-hidden="true"></span></a></li><li><a href="#q19" data-q="q19"><span class="n">19</span><span>Resilient calls</span><span class="dot dot-advanced" aria-hidden="true"></span></a></li><li><a href="#q20" data-q="q20"><span class="n">20</span><span>Isolation levels</span><span class="dot dot-advanced" aria-hidden="true"></span></a></li></ol></li></ol></nav>
+    </details>
+    <main id="main">
+      <section class="sec" data-kind="questions" aria-labelledby="sec1"><div class="sec-head"><span class="sn">01</span><h2 id="sec1">Engineering practice</h2></div><article class="q" id="q1" data-level="basic"><header class="q-head"><span class="q-num"><a href="#q1" aria-label="Link to question 1">01</a></span><h3>What is TDD? What are the pros and cons?</h3><span class="lv lv-basic">basic</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>Test-Driven Development. Write a failing test for the next small piece of behaviour, write the least code that makes it pass, then refactor while the tests stay green. It pushes the design toward small, testable units and leaves a regression suite behind. It costs time up front, and it fits badly when you don't yet know what you're building: prototypes, spikes, exploratory work.</p></div><div class="details"><figure class="diagram"><pre class="mermaid">flowchart LR
+  R["red&lt;br/&gt;write a failing test"] --&gt; G["green&lt;br/&gt;least code to pass"] --&gt; F["refactor&lt;br/&gt;clean up, tests stay green"] --&gt; R</pre></figure>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Pros</th>
+<th>Cons</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Code has to be testable, which keeps it decoupled</td>
+<td>slower start, and tests are code you maintain</td>
+</tr>
+<tr>
+<td>Fewer regressions, safe refactoring</td>
+<td>poor fit for prototypes, POCs and unclear requirements</td>
+</tr>
+<tr>
+<td>Tests document the intended behaviour</td>
+<td>heavy mocking couples tests to the implementation</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>Good answers mention the test pyramid: many fast unit tests, fewer integration tests, a handful of end-to-end tests. They also test behaviour through public interfaces, not implementation details.</li>
+<li>The Rust angle: unit tests in the same file, integration tests in <code>tests/</code>, property tests with <code>proptest</code>, snapshot tests with <code>insta</code>.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://martinfowler.com/bliki/TestDrivenDevelopment.html" target="_blank" rel="noopener">Fowler: TDD</a></li><li><a href="https://martinfowler.com/articles/practical-test-pyramid.html" target="_blank" rel="noopener">The practical test pyramid</a></li></ul></div></article><article class="q" id="q2" data-level="basic"><header class="q-head"><span class="q-num"><a href="#q2" aria-label="Link to question 2">02</a></span><h3>What's your experience with CI/CD on GitHub?</h3><span class="lv lv-basic">basic</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>GitHub Actions workflows that run on pull requests and pushes: lint (<code>fmt</code>, <code>clippy</code>), test, build, release, deploy. A good pipeline is fast, through caching, parallel matrix jobs and only running what changed. It's safe, with least-privilege tokens, OIDC to the cloud instead of long-lived secrets, and approvals before production. And it's reproducible, with pinned tool and action versions.</p></div><div class="details"><figure class="diagram"><pre class="mermaid">flowchart LR
+  PR["pull request"] --&gt; LINT["fmt + clippy"] &amp; TEST["tests, matrix"] --&gt; BUILD["build image"]
+  BUILD --&gt; MERGE["merge to main"] --&gt; STAGE["deploy stage"] --&gt; APPROVE{"environment&lt;br/&gt;approval"} --&gt; PROD["deploy prod"]</pre></figure>
+<ul>
+<li>Caching: <code>Swatinem/rust-cache</code> or <code>sccache</code> for Rust, layer caching for Docker images.</li>
+<li>Security: set <code>permissions:</code> to least privilege, pin third-party actions to a commit SHA, never run untrusted PR code with access to secrets (the classic <code>pull_request_target</code> mistake), and use OIDC (<code>id-token: write</code>) to assume cloud roles.</li>
+<li>Gates: required status checks and branch protection. A <code>concurrency:</code> group with <code>cancel-in-progress: true</code> cancels runs that a newer push superseded. Without that flag only pending runs are cancelled. Reusable workflows avoid copy-pasting YAML across repos.</li>
+<li>Follow-up: "how would you take a 30-minute pipeline down to 10?" Caching, splitting jobs, sharding tests with <code>cargo nextest</code>, building only the crates and images that changed, bigger runners.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://docs.github.com/en/actions/reference/security/secure-use" target="_blank" rel="noopener">GitHub Actions: secure use reference</a></li><li><a href="https://docs.github.com/en/actions/concepts/security/openid-connect" target="_blank" rel="noopener">OIDC in GitHub Actions</a></li><li><a href="https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments" target="_blank" rel="noopener">Deployment environments</a></li></ul></div></article><article class="q" id="q3" data-level="basic"><header class="q-head"><span class="q-num"><a href="#q3" aria-label="Link to question 3">03</a></span><h3>What databases have you used? How do you handle migrations?</h3><span class="lv lv-basic">basic</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>Relational databases (PostgreSQL, MySQL, SQLite) for transactional data with constraints and joins. Redis or another key-value store for caches and short-lived data. Document, column or search stores for specific access patterns. Migrations are versioned, ordered, forward-only scripts in the repo, applied automatically by a tool like <code>sqlx migrate</code>, Diesel, Flyway or Liquibase. They have to stay compatible with the code version that is still running during a deploy.</p></div><div class="details"><ul>
+<li>SQL vs NoSQL is a question of access patterns and consistency needs. Start with Postgres unless there's a concrete reason not to.</li>
+<li>Indexes speed up reads but slow down writes and take disk space. Check them with <code>EXPLAIN ANALYZE</code>.</li>
+<li>Safe Postgres migrations: <code>CREATE INDEX CONCURRENTLY</code>, a <code>lock_timeout</code> so a migration stuck waiting for a lock doesn't block all traffic behind it, backfills in batches, and never rename or drop a column in the same release that stops using it (question 15).</li>
+<li>Follow-up: "a migration ran fine on staging and took production down. Why?" Table size, the <code>ALTER</code> queueing behind a long-running transaction, a full table rewrite, a missing <code>CONCURRENTLY</code>.</li>
+<li>Follow-up: <code>CREATE INDEX CONCURRENTLY</code> can't run inside a transaction block, and sqlx wraps each migration in one. The migration file has to start with <code>-- no-transaction</code>.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://www.postgresql.org/docs/current/explicit-locking.html" target="_blank" rel="noopener">PostgreSQL: explicit locking</a></li><li><a href="https://www.postgresql.org/docs/current/sql-createindex.html" target="_blank" rel="noopener">PostgreSQL: <code>CREATE INDEX</code></a></li><li><a href="https://docs.rs/sqlx/latest/sqlx/macro.migrate.html" target="_blank" rel="noopener">sqlx <code>migrate!</code></a></li></ul></div></article><article class="q" id="q4" data-level="basic"><header class="q-head"><span class="q-num"><a href="#q4" aria-label="Link to question 4">04</a></span><h3>REST vs gRPC? What's your experience with protobuf, and what alternatives would you suggest?</h3><span class="lv lv-basic">basic</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>REST with JSON is simple, readable and works everywhere, including browsers and curl. It's loosely typed unless you add an OpenAPI spec. gRPC uses protobuf contracts with generated clients, a compact binary format and HTTP/2 streaming, which suits service-to-service calls. It's harder to debug and browsers need a proxy. Protobuf itself is schema-first, compact and fast, and it evolves well as long as you follow the field-number rules.</p></div><div class="details"><p>Protobuf evolution rules:</p>
+<ul>
+<li>Field numbers are the identity on the wire. Never change or reuse one. Mark removed fields <code>reserved</code>, by number and by name, because JSON and text formats use the name.</li>
+<li>Adding a field is backward and forward compatible. Old readers skip unknown fields, new readers see the default value.</li>
+<li>proto3 has no required fields and every field has a default. To tell "unset" from "zero", use <code>optional</code>.</li>
+<li>Don't change a field's type, except between a few wire-compatible ones. Widening <code>int32</code> to <code>int64</code> is safe, but an old reader truncates 64-bit values to 32 bits.</li>
+</ul>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Format</th>
+<th>Schema</th>
+<th>Human-readable</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>JSON (<code>serde_json</code>)</td>
+<td>optional, via JSON Schema or OpenAPI</td>
+<td>yes</td>
+<td>the default for public HTTP APIs</td>
+</tr>
+<tr>
+<td>Protobuf (<code>prost</code>, <code>tonic</code>)</td>
+<td>required <code>.proto</code></td>
+<td>no</td>
+<td>gRPC, cross-language contracts</td>
+</tr>
+<tr>
+<td>Avro</td>
+<td>required, usually in a schema registry</td>
+<td>no</td>
+<td>common with Kafka, explicit evolution rules</td>
+</tr>
+<tr>
+<td>MessagePack, CBOR</td>
+<td>none</td>
+<td>no</td>
+<td>compact JSON-like encoding for any Serde type</td>
+</tr>
+<tr>
+<td>FlatBuffers, Cap'n Proto</td>
+<td>required</td>
+<td>no</td>
+<td>zero-copy reads</td>
+</tr>
+<tr>
+<td>bincode, postcard</td>
+<td>the Rust type is the schema</td>
+<td>no</td>
+<td>Rust to Rust only. Adding a field breaks old data</td>
+</tr>
+</tbody>
+</table></div>
+<p>In Rust any Serde format can encode the payload, but Serde gives you no transport, no RPC semantics and no cross-language contract. gRPC or OpenAPI add those.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://protobuf.dev/programming-guides/proto3/" target="_blank" rel="noopener">Protobuf: proto3 language guide</a></li><li><a href="https://protobuf.dev/best-practices/dos-donts/" target="_blank" rel="noopener">Protobuf: dos and don'ts</a></li><li><a href="https://grpc.io/docs/what-is-grpc/core-concepts/" target="_blank" rel="noopener">gRPC core concepts</a></li><li><a href="https://serde.rs/#data-formats" target="_blank" rel="noopener">Serde data formats</a></li></ul></div></article><article class="q" id="q5" data-level="basic"><header class="q-head"><span class="q-num"><a href="#q5" aria-label="Link to question 5">05</a></span><h3>How do TLS certificates work? Certificate authorities? mTLS?</h3><span class="lv lv-basic">basic</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>A certificate binds a public key to a name like <code>api.example.com</code>, and a Certificate Authority signs it. The client trusts a small set of root CAs from its OS or browser trust store and verifies the chain from the leaf certificate through an intermediate to a root. It also checks the hostname, the validity dates and the key usage. In TLS 1.3 the session keys come from an ephemeral (EC)DHE key exchange. The certificate's key only signs the handshake to prove the server holds it. With mTLS the client presents a certificate too, so both sides are authenticated. That's common between internal services.</p></div><div class="details"><p>"SSL" is the old name. SSL 2 and 3 and TLS 1.0 and 1.1 are deprecated. Use TLS 1.2 or newer, and prefer 1.3.</p>
+<figure class="diagram"><pre class="mermaid">flowchart LR
+  ROOT["root CA&lt;br/&gt;self-signed, in the trust store"] -- signs --&gt; INT["intermediate CA"] -- signs --&gt; LEAF["leaf: api.example.com&lt;br/&gt;public key, SAN, validity"]
+  LEAF -. "server sends leaf + intermediate" .-&gt; CLIENT["client verifies the chain&lt;br/&gt;up to a trusted root"]</pre></figure>
+<figure class="diagram"><pre class="mermaid">sequenceDiagram
+  participant C as Client
+  participant S as Server
+  C-&gt;&gt;S: ClientHello: versions, ciphers, key share, SNI
+  S-&gt;&gt;C: ServerHello: key share
+  Note over C,S: both sides derive keys from ECDHE, everything below is encrypted
+  S-&gt;&gt;C: mTLS only: CertificateRequest
+  S-&gt;&gt;C: Certificate chain
+  S-&gt;&gt;C: CertificateVerify: signature over the handshake with the cert's private key
+  S-&gt;&gt;C: Finished
+  Note over C: check chain, hostname, dates, signature
+  C-&gt;&gt;S: mTLS only: client Certificate + CertificateVerify
+  C-&gt;&gt;S: Finished
+  C-&gt;&gt;S: application data, one round trip in total</pre></figure>
+<ul>
+<li>Forward secrecy: the keys are ephemeral, so a leaked server private key can't decrypt traffic someone recorded earlier. TLS 1.2 with RSA key exchange didn't have this property, and TLS 1.3 removed RSA key exchange. Two exceptions in 1.3: session resumption with a PSK alone and 0-RTT early data have no forward secrecy.</li>
+<li>Revocation through CRLs and OCSP works poorly in practice. Short-lived certificates with automated renewal over ACME (Let's Encrypt) are the real fix.</li>
+<li>The usual production failures: an expired certificate, a missing intermediate in the served chain, a wrong SAN, clock skew.</li>
+<li>mTLS between microservices usually comes from a service mesh or sidecar with a private CA and automatic rotation: SPIFFE/SPIRE, Istio, Linkerd.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://datatracker.ietf.org/doc/html/rfc8446" target="_blank" rel="noopener">RFC 8446: TLS 1.3</a></li><li><a href="https://tls13.xargs.org/" target="_blank" rel="noopener">The illustrated TLS 1.3 connection</a></li><li><a href="https://www.cloudflare.com/learning/access-management/what-is-mutual-tls/" target="_blank" rel="noopener">Cloudflare: what is mTLS</a></li></ul></div></article><article class="q" id="q6" data-level="basic"><header class="q-head"><span class="q-num"><a href="#q6" aria-label="Link to question 6">06</a></span><h3>What is idempotency, and why does it matter for APIs and message consumers?</h3><span class="lv lv-basic">basic</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>An operation is idempotent if doing it twice has the same effect as doing it once. Networks fail in ambiguous ways: after a timeout you don't know whether the request landed. So clients retry and brokers redeliver, and idempotent handlers make that safe. Some operations are idempotent by nature, like a <code>PUT</code> that replaces a resource or an upsert by key. For the rest, have the client send an idempotency key and store it with the result, so a duplicate request gets the stored response back.</p></div><div class="details"><figure class="diagram"><pre class="mermaid">sequenceDiagram
+  participant C as Client
+  participant A as API
+  participant DB as Database
+  C-&gt;&gt;A: POST /payments, Idempotency-Key: k1
+  A-&gt;&gt;DB: create payment + store k1 and result, one transaction
+  A--xC: response lost, client times out
+  C-&gt;&gt;A: retry POST /payments, Idempotency-Key: k1
+  A-&gt;&gt;DB: k1 already exists
+  A--&gt;&gt;C: stored result, no second payment</pre></figure>
+<ul>
+<li>HTTP <code>GET</code>, <code>PUT</code> and <code>DELETE</code> are idempotent by definition. <code>POST</code> is not, and <code>PATCH</code> isn't guaranteed to be.</li>
+<li>With at-least-once delivery, consumers dedupe on a message ID (a unique constraint works) or write with an upsert.</li>
+<li>Store the key in the same transaction as the side effect. Otherwise a crash between the two breaks the guarantee.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://stripe.com/blog/idempotency" target="_blank" rel="noopener">Stripe: designing robust APIs with idempotency</a></li><li><a href="https://www.rfc-editor.org/rfc/rfc9110#name-idempotent-methods" target="_blank" rel="noopener">RFC 9110: idempotent methods</a></li></ul></div></article><article class="q" id="q7" data-level="basic"><header class="q-head"><span class="q-num"><a href="#q7" aria-label="Link to question 7">07</a></span><h3>Caching: where would you cache, and what's hard about it?</h3><span class="lv lv-basic">basic</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>Cache data that is read far more often than it changes, to cut latency and database load. The common pattern is cache-aside: read the cache, and on a miss load from the database and store the result with a TTL. The hard parts are invalidation (serving stale data), stampedes (many misses at once all hitting the database), and agreeing how stale is acceptable.</p></div><div class="details"><figure class="diagram"><pre class="mermaid">sequenceDiagram
+  participant S as Service
+  participant C as Cache
+  participant DB as Database
+  S-&gt;&gt;C: GET user:42
+  C--&gt;&gt;S: miss
+  S-&gt;&gt;DB: SELECT ... WHERE id = 42
+  DB--&gt;&gt;S: row
+  S-&gt;&gt;C: SET user:42, TTL 60 s
+  Note over S,DB: on update, write the DB first, then DELETE user:42</pre></figure>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Strategy</th>
+<th>How it works</th>
+<th>Trade-off</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cache-aside</td>
+<td>the app reads the cache, falls back to the DB, fills the cache</td>
+<td>simple, stale until TTL or invalidation</td>
+</tr>
+<tr>
+<td>Read-through</td>
+<td>the cache layer loads from the DB on a miss</td>
+<td>same, with the logic in the cache layer</td>
+</tr>
+<tr>
+<td>Write-through</td>
+<td>every write goes to cache and DB together</td>
+<td>fresh reads, slower writes</td>
+</tr>
+<tr>
+<td>Write-behind</td>
+<td>write the cache, flush to the DB later</td>
+<td>fast writes, data loss on a crash</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>On update, delete the key instead of writing the new value. That shrinks the race where an older value overwrites a newer one, but doesn't close it. A reader that missed just before the update can still store the old row afterwards. The TTL bounds how long that lasts, and leases or versioned writes close it fully.</li>
+<li>Stampede protection: one loader per key (request coalescing), jitter on TTLs, serving stale data while one request refreshes it.</li>
+<li>Layers: HTTP and CDN caching with <code>Cache-Control</code> and <code>ETag</code>, in-process caches like <code>moka</code>, a shared cache like Redis, and the database's own buffer cache.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://aws.amazon.com/caching/best-practices/" target="_blank" rel="noopener">AWS: caching best practices</a></li><li><a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching" target="_blank" rel="noopener">MDN: HTTP caching</a></li></ul></div></article></section><section class="sec" data-kind="questions" aria-labelledby="sec2"><div class="sec-head"><span class="sn">02</span><h2 id="sec2">Service design</h2></div><article class="q" id="q8" data-level="intermediate"><header class="q-head"><span class="q-num"><a href="#q8" aria-label="Link to question 8">08</a></span><h3>Microservices: what are the benefits and challenges? When would you not use them?</h3><span class="lv lv-intermediate">intermediate</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>The benefits are independent deploys and scaling, team autonomy, and isolation of faults and tech choices. The cost is that everything becomes a distributed system: network failures, latency, consistency across services, observability, versioned APIs, more infrastructure. Split along business boundaries (bounded contexts), not technical layers. Start with a well-modularized monolith unless team size or scaling needs pay for the operational cost.</p></div><div class="details"><div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>Monolith or modular monolith</th>
+<th>Microservices</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Deploy</td>
+<td>one unit</td>
+<td>per service</td>
+</tr>
+<tr>
+<td>Scaling</td>
+<td>the whole app</td>
+<td>per service</td>
+</tr>
+<tr>
+<td>Consistency</td>
+<td>local ACID transactions</td>
+<td>eventual, via sagas and outbox</td>
+</tr>
+<tr>
+<td>Calls between parts</td>
+<td>in-process function calls</td>
+<td>network: timeouts, retries, partial failure</td>
+</tr>
+<tr>
+<td>Debugging</td>
+<td>one log, one stack trace</td>
+<td>needs distributed tracing</td>
+</tr>
+<tr>
+<td>Team fit</td>
+<td>one or a few teams</td>
+<td>many teams, each owning services</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>Red flag: a distributed monolith. That's services that must deploy together, share a database, or call each other synchronously in long chains.</li>
+<li>Each service owns its data. Other services go through its API or its events, never its tables.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://martinfowler.com/articles/microservices.html" target="_blank" rel="noopener">Fowler and Lewis: microservices</a></li><li><a href="https://martinfowler.com/bliki/MonolithFirst.html" target="_blank" rel="noopener">Fowler: MonolithFirst</a></li><li><a href="https://microservices.io/patterns/" target="_blank" rel="noopener">microservices.io patterns</a></li></ul></div></article><article class="q" id="q9" data-level="intermediate"><header class="q-head"><span class="q-num"><a href="#q9" aria-label="Link to question 9">09</a></span><h3>What is Domain-Driven Design?</h3><span class="lv lv-intermediate">intermediate</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>Model the software around the business domain, together with domain experts. The key ideas are a ubiquitous language, where code uses the same terms as the business, and bounded contexts, where each part of the system has its own model and vocabulary with explicit translation between them. The tactical patterns are entities, value objects, aggregates as consistency boundaries, and domain events. It's worth it for complex domains and overkill for CRUD.</p></div><div class="details"><figure class="diagram"><pre class="mermaid">flowchart LR
+  subgraph SALES["Sales context"]
+    O["Order aggregate&lt;br/&gt;lines, prices, discounts"]
+  end
+  subgraph SHIP["Shipping context"]
+    SH["Shipment aggregate&lt;br/&gt;address, parcels, weight"]
+  end
+  O -- "OrderPlaced event" --&gt; ACL["translation layer"] --&gt; SH</pre></figure>
+<p>"Order" means something different in each context: prices and discounts in Sales, an address and parcels in Shipping. Each context keeps its own model.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Pros</th>
+<th>Cons</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The code matches how the business talks about the problem</td>
+<td>needs real time with domain experts</td>
+</tr>
+<tr>
+<td>Bounded contexts split a large domain into parts a team can own</td>
+<td>overkill for simple CRUD apps</td>
+</tr>
+<tr>
+<td>Aggregates make consistency rules explicit</td>
+<td>easy to adopt the vocabulary without doing the modeling</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>Aggregate rule: one transaction changes one aggregate. Consistency across aggregates is eventual, through domain events.</li>
+<li>Value objects are immutable and compared by value (<code>Money</code>, <code>EmailAddress</code>). In Rust they map to newtypes that validate in their constructor.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://martinfowler.com/bliki/DomainDrivenDesign.html" target="_blank" rel="noopener">Fowler: domain-driven design</a></li><li><a href="https://martinfowler.com/bliki/BoundedContext.html" target="_blank" rel="noopener">Fowler: bounded context</a></li><li><a href="https://martinfowler.com/bliki/DDD_Aggregate.html" target="_blank" rel="noopener">Fowler: DDD aggregate</a></li></ul></div></article><article class="q" id="q10" data-level="intermediate"><header class="q-head"><span class="q-num"><a href="#q10" aria-label="Link to question 10">10</a></span><h3>What is hexagonal architecture, also called ports and adapters?</h3><span class="lv lv-intermediate">intermediate</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>The domain and application logic sit in the center with no dependency on frameworks or infrastructure. The core defines ports, which in Rust are traits like "I need an <code>OrderRepository</code>" or "I offer <code>PlaceOrder</code>". Adapters outside the core implement them. HTTP handlers and message consumers drive the core, and the Postgres, S3 or NATS clients are driven by it. Dependencies point inward, so you can test the core with in-memory fakes and replace infrastructure without touching business rules.</p></div><div class="details"><figure class="diagram"><pre class="mermaid">flowchart LR
+  HTTP["HTTP handler, axum"] --&gt; IN
+  CONS["message consumer"] --&gt; IN
+  subgraph CORE["application + domain, no infra dependencies"]
+    IN["inbound port&lt;br/&gt;PlaceOrder use case"] --&gt; OUT["outbound port&lt;br/&gt;trait OrderRepository"]
+  end
+  PG["Postgres adapter, sqlx"] -. implements .-&gt; OUT
+  MEM["in-memory adapter, tests"] -. implements .-&gt; OUT</pre></figure>
+<div class="hl"><pre><span></span><code><span class="k">use</span><span class="w"> </span><span class="n">std</span><span class="p">::</span><span class="n">future</span><span class="p">::</span><span class="n">Future</span><span class="p">;</span>
+
+<span class="c1">// Domain and application layer: no sqlx, no axum.</span>
+<span class="k">pub</span><span class="w"> </span><span class="k">trait</span><span class="w"> </span><span class="n">OrderRepository</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="c1">// Spelled out instead of `async fn` so the future is guaranteed Send (see below).</span>
+<span class="w">    </span><span class="k">fn</span><span class="w"> </span><span class="nf">save</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">,</span><span class="w"> </span><span class="n">order</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="nc">Order</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nc">impl</span><span class="w"> </span><span class="n">Future</span><span class="o">&lt;</span><span class="n">Output</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="p">(),</span><span class="w"> </span><span class="n">RepoError</span><span class="o">&gt;&gt;</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="nb">Send</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="k">pub</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">PlaceOrder</span><span class="o">&lt;</span><span class="n">R</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">repo</span><span class="p">:</span><span class="w"> </span><span class="nc">R</span><span class="w"> </span><span class="p">}</span>
+
+<span class="k">impl</span><span class="o">&lt;</span><span class="n">R</span><span class="p">:</span><span class="w"> </span><span class="nc">OrderRepository</span><span class="o">&gt;</span><span class="w"> </span><span class="n">PlaceOrder</span><span class="o">&lt;</span><span class="n">R</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">pub</span><span class="w"> </span><span class="k">async</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">,</span><span class="w"> </span><span class="n">cmd</span><span class="p">:</span><span class="w"> </span><span class="nc">PlaceOrderCmd</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="n">OrderId</span><span class="p">,</span><span class="w"> </span><span class="n">PlaceOrderError</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">order</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Order</span><span class="p">::</span><span class="n">new</span><span class="p">(</span><span class="n">cmd</span><span class="p">)</span><span class="o">?</span><span class="p">;</span><span class="w">      </span><span class="c1">// business rules live here</span>
+<span class="w">        </span><span class="bp">self</span><span class="p">.</span><span class="n">repo</span><span class="p">.</span><span class="n">save</span><span class="p">(</span><span class="o">&amp;</span><span class="n">order</span><span class="p">).</span><span class="k">await</span><span class="o">?</span><span class="p">;</span>
+<span class="w">        </span><span class="nb">Ok</span><span class="p">(</span><span class="n">order</span><span class="p">.</span><span class="n">id</span><span class="p">())</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+
+<span class="c1">// Infrastructure layer.</span>
+<span class="k">pub</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">PgOrderRepository</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">pool</span><span class="p">:</span><span class="w"> </span><span class="nc">sqlx</span><span class="p">::</span><span class="n">PgPool</span><span class="w"> </span><span class="p">}</span>
+
+<span class="k">impl</span><span class="w"> </span><span class="n">OrderRepository</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">PgOrderRepository</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">async</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">save</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">,</span><span class="w"> </span><span class="n">order</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="nc">Order</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="p">(),</span><span class="w"> </span><span class="n">RepoError</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="c1">// INSERT ... via sqlx, mapping Order to a row type</span>
+<span class="w">        </span><span class="fm">todo!</span><span class="p">()</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<ul>
+<li>A plain <code>async fn</code> in a public trait compiles, but generic code can't prove its future is <code>Send</code>, so <code>tokio::spawn</code> or axum handlers generic over <code>R</code> fail to compile. The lint <code>async_fn_in_trait</code> warns about it. Return <code>impl Future + Send</code> as above, or use <code>trait-variant</code>. For <code>Arc&lt;dyn OrderRepository&gt;</code> the trait has to be dyn compatible, which means <code>async-trait</code> or a boxed future.</li>
+<li>Domain types don't derive <code>sqlx::FromRow</code> or the wire format's <code>serde</code> impls. Adapters map between database rows or API DTOs and domain types.</li>
+<li>The cost is more types and mapping code. It pays off when the domain logic isn't trivial or the infrastructure is likely to change.</li>
+<li>Clean architecture and onion architecture are the same core idea: dependencies point toward the domain.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://alistair.cockburn.us/hexagonal-architecture/" target="_blank" rel="noopener">Alistair Cockburn: hexagonal architecture</a></li><li><a href="https://martinfowler.com/bliki/PresentationDomainDataLayering.html" target="_blank" rel="noopener">Fowler: presentation-domain-data layering</a></li></ul></div></article><article class="q" id="q11" data-level="intermediate"><header class="q-head"><span class="q-num"><a href="#q11" aria-label="Link to question 11">11</a></span><h3>What's the role of a message broker like Kafka, Redpanda, NATS or RabbitMQ? Pros and cons?</h3><span class="lv lv-intermediate">intermediate</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>It decouples producers from consumers. Producers publish without knowing who consumes, the broker buffers when consumers are slow or down, and several consumers can process in parallel or replay history. The cost is one more critical piece of infrastructure, plus designing around its delivery semantics. Delivery is usually at-least-once, so consumers must be idempotent, and ordering only holds within a partition, stream or queue.</p></div><div class="details"><div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>Kafka / Redpanda</th>
+<th>NATS core / JetStream</th>
+<th>RabbitMQ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Model</td>
+<td>partitioned, replicated log</td>
+<td>subjects. JetStream adds persisted streams and consumers</td>
+<td>queues fed by exchanges with routing rules</td>
+</tr>
+<tr>
+<td>After consumption</td>
+<td>data stays until retention by time or size; each consumer tracks its offset</td>
+<td>core: gone, fire-and-forget. JetStream: retention by limits, interest or work-queue</td>
+<td>removed from the queue on ack. The Streams queue type keeps it</td>
+</tr>
+<tr>
+<td>Replay</td>
+<td>yes</td>
+<td>JetStream only</td>
+<td>only with RabbitMQ Streams</td>
+</tr>
+<tr>
+<td>Ordering</td>
+<td>per partition</td>
+<td>core: per publisher. JetStream: per stream</td>
+<td>per queue</td>
+</tr>
+<tr>
+<td>Typical fit</td>
+<td>event streaming, high throughput, many consumer groups</td>
+<td>low-latency messaging, request-reply, light persistence</td>
+<td>task queues, flexible routing</td>
+</tr>
+</tbody>
+</table></div>
+<figure class="diagram"><pre class="mermaid">flowchart LR
+  P["producer"] -- publish --&gt; B[("broker")]
+  B -- deliver --&gt; C["consumer"]
+  C -- "process, then ack" --&gt; B
+  B -. "no ack before the timeout: redeliver" .-&gt; C</pre></figure>
+<ul>
+<li>At-most-once: ack before processing, messages can be lost. At-least-once: ack after processing, messages can arrive twice. "Exactly-once" in practice is at-least-once plus idempotent or deduplicated processing. Kafka transactions and the JetStream dedup window only cover the broker side.</li>
+<li>Ordering is weaker than the table suggests. Redelivery and several competing consumers reorder messages on every broker. Strict order needs one consumer with one message in flight, such as JetStream's <code>max_ack_pending: 1</code>.</li>
+<li>Backpressure: limit in-flight messages per consumer (max ack pending, prefetch), send poison messages to a dead-letter queue, and watch consumer lag as the main health metric.</li>
+<li>A service that writes to its database and also publishes needs the outbox pattern (question 16), or it will lose events or publish events for changes that rolled back.</li>
+<li>The cons in detail: running the cluster (storage, upgrades), evolving message schemas, and debugging async flows, which needs trace context propagated through message headers.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://docs.confluent.io/kafka/design/delivery-semantics.html" target="_blank" rel="noopener">Kafka: message delivery semantics</a></li><li><a href="https://docs.nats.io/concepts/jetstream" target="_blank" rel="noopener">NATS JetStream</a></li><li><a href="https://www.rabbitmq.com/docs/reliability" target="_blank" rel="noopener">RabbitMQ: reliability guide</a></li></ul></div></article><article class="q" id="q12" data-level="intermediate"><header class="q-head"><span class="q-num"><a href="#q12" aria-label="Link to question 12">12</a></span><h3>Do you know CQRS?</h3><span class="lv lv-intermediate">intermediate</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>Command Query Responsibility Segregation means separate models for writes and reads. Commands go through a model that enforces the business rules. Queries read from a model shaped for the screens and APIs that need it. You can optimize and scale each side on its own. The costs are more moving parts and, when the read model is updated asynchronously, eventually consistent reads. CQRS doesn't require event sourcing or two databases. A read-optimized view or table in the same database is CQRS too.</p></div><div class="details"><figure class="diagram"><pre class="mermaid">flowchart LR
+  UI["client"] -- "command: PlaceOrder" --&gt; CMD["command handler&lt;br/&gt;validates, enforces rules"]
+  CMD --&gt; WDB[("write model&lt;br/&gt;normalized")]
+  WDB -- "event, CDC or trigger" --&gt; PROJ["projector"]
+  PROJ --&gt; RDB[("read model&lt;br/&gt;denormalized views")]
+  UI -- "query: OrderSummary" --&gt; Q["query handler"] --&gt; RDB</pre></figure>
+<ul>
+<li>Event sourcing stores the list of events as the source of truth and derives state from it. It pairs well with CQRS, but it's a separate and much bigger decision.</li>
+<li>Read-your-own-writes: right after a command the UI may not see the change. Handle it by returning the new state from the command, by versioning, or by reading from the write side for that user.</li>
+<li>Good fit: read-heavy systems with complex queries, or very different read and write shapes. Poor fit: simple CRUD.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://martinfowler.com/bliki/CQRS.html" target="_blank" rel="noopener">Fowler: CQRS</a></li><li><a href="https://microservices.io/patterns/data/cqrs.html" target="_blank" rel="noopener">microservices.io: CQRS</a></li><li><a href="https://martinfowler.com/eaaDev/EventSourcing.html" target="_blank" rel="noopener">Fowler: event sourcing</a></li></ul></div></article><article class="q" id="q13" data-level="intermediate"><header class="q-head"><span class="q-num"><a href="#q13" aria-label="Link to question 13">13</a></span><h3>How do you make a service observable?</h3><span class="lv lv-intermediate">intermediate</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>With three signals. Structured logs say what happened, with context. Metrics are cheap aggregated numbers for dashboards and alerts: request rate, errors, duration, saturation. Traces show one request's path across services with the time spent in each span. A trace ID propagated through HTTP and message headers ties the three together. Alert on symptoms users feel, measured against SLOs, not on every internal cause.</p></div><div class="details"><figure class="diagram"><pre class="mermaid">flowchart LR
+  SVC["service&lt;br/&gt;tracing + OpenTelemetry SDK"] -- "OTLP" --&gt; COL["OTel collector"]
+  COL --&gt; LOGS[("logs: Loki")]
+  COL --&gt; MET[("metrics: Prometheus / Mimir")]
+  COL --&gt; TR[("traces: Tempo / Jaeger")]
+  LOGS &amp; MET &amp; TR --&gt; G["Grafana&lt;br/&gt;dashboards, alerts, log line to trace by trace_id"]</pre></figure>
+<ul>
+<li>RED (rate, errors, duration) for request-driven services. USE (utilization, saturation, errors) for resources like CPU, connection pools and queues.</li>
+<li>High-cardinality values like user IDs and request IDs belong in logs and traces, not in metric labels.</li>
+<li>For async work, propagate the trace context through message headers, or the trace stops at the broker.</li>
+<li>In Rust: <code>tracing</code> spans with <code>tracing-opentelemetry</code>, and <code>#[tracing::instrument]</code> on handlers.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://opentelemetry.io/docs/concepts/" target="_blank" rel="noopener">OpenTelemetry concepts</a></li><li><a href="https://sre.google/sre-book/monitoring-distributed-systems/" target="_blank" rel="noopener">Google SRE: monitoring distributed systems</a></li><li><a href="https://docs.rs/tracing" target="_blank" rel="noopener"><code>tracing</code></a></li></ul></div></article><article class="q" id="q14" data-level="intermediate"><header class="q-head"><span class="q-num"><a href="#q14" aria-label="Link to question 14">14</a></span><h3>What is testing in production, and how do you do it safely?</h3><span class="lv lv-intermediate">intermediate</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>Validating changes against real traffic and real data, because staging never matches production in scale, data shapes or integrations. It needs guard rails: feature flags to turn code on per tenant or percentage, canary releases that roll back automatically when error rate or latency regresses, shadow traffic, and synthetic checks. It depends on good observability and a fast rollback. It adds to pre-production testing, it doesn't replace it.</p></div><div class="details"><figure class="diagram"><pre class="mermaid">flowchart LR
+  DEP["deploy v2"] --&gt; C5["canary, 5% of traffic"] --&gt; CHK{"error rate and latency&lt;br/&gt;vs v1 OK?"}
+  CHK -- yes --&gt; C50["50%"] --&gt; C100["100%"]
+  CHK -- no --&gt; RB["automatic rollback"]</pre></figure>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Technique</th>
+<th>What it buys you</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Feature flags</td>
+<td>separates deploy from release, a kill switch without a redeploy</td>
+</tr>
+<tr>
+<td>Canary or progressive rollout</td>
+<td>limits the blast radius of a bad version</td>
+</tr>
+<tr>
+<td>Blue/green</td>
+<td>instant switch and instant rollback between two environments</td>
+</tr>
+<tr>
+<td>Shadow traffic</td>
+<td>v2 runs on copied requests and you compare results, users only see v1</td>
+</tr>
+<tr>
+<td>Synthetic monitoring</td>
+<td>scripted user journeys run against production all the time</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>Pros: real data, fast feedback. Cons: operational overhead (flags, observability, rollback automation), some risk to users, and flag debt when old flags never get removed.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://martinfowler.com/articles/feature-toggles.html" target="_blank" rel="noopener">Fowler: feature toggles</a></li><li><a href="https://martinfowler.com/bliki/CanaryRelease.html" target="_blank" rel="noopener">Fowler: canary release</a></li><li><a href="https://martinfowler.com/bliki/BlueGreenDeployment.html" target="_blank" rel="noopener">Fowler: blue-green deployment</a></li></ul></div></article></section><section class="sec" data-kind="questions" aria-labelledby="sec3"><div class="sec-head"><span class="sn">03</span><h2 id="sec3">Distributed systems</h2></div><article class="q" id="q15" data-level="advanced"><header class="q-head"><span class="q-num"><a href="#q15" aria-label="Link to question 15">15</a></span><h3>How do you deploy and migrate a database with zero downtime?</h3><span class="lv lv-advanced">advanced</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>During a rolling deploy, old and new code run at the same time against the same database, so every schema change has to work with both versions. Use expand and contract, also called parallel change. Add the new structure, deploy code that writes both but still reads the old one, backfill, switch reads to the new one, and drop the old structure in a later release. Keep each migration short and careful about locks.</p></div><div class="details"><figure class="diagram"><pre class="mermaid">flowchart LR
+  E["1 · expand&lt;br/&gt;add new column, nullable"] --&gt; D["2 · deploy&lt;br/&gt;write old + new, read old"] --&gt; B["3 · backfill&lt;br/&gt;in batches"] --&gt; S["4 · deploy&lt;br/&gt;read new, still write both"] --&gt; C["5 · contract&lt;br/&gt;stop writing old, then drop it"]</pre></figure>
+<figure class="xg">
+<p class="xg-title">Renaming <code>name</code> to <code>full_name</code> without downtime</p>
+<div class="table-wrap"><table class="tl">
+<thead><tr><th></th><th>1 · Expand</th><th>2 · Dual write</th><th>3 · Backfill</th><th>4 · Switch reads</th><th>5 · Contract</th></tr></thead>
+<tbody>
+<tr><td>Migration</td><td><code>ADD COLUMN full_name</code>, nullable</td><td>none</td><td><code>UPDATE ... SET full_name = name</code> in batches</td><td>none</td><td><code>DROP COLUMN name</code> after v4 is out</td></tr>
+<tr><td>Code deployed</td><td>v1 uses <code>name</code></td><td>v2 writes both, reads <code>name</code></td><td>v2</td><td>v3 writes both, reads <code>full_name</code></td><td>v4 uses only <code>full_name</code></td></tr>
+<tr><td>Mid-rollout</td><td>v1 ignores the new column</td><td>v1 and v2 both work</td><td>short batches, no long locks</td><td>v2 and v3 both work</td><td>v3 and v4 both work</td></tr>
+<tr><td>Roll back code</td><td class="cell-ok">safe</td><td class="cell-ok">safe</td><td class="cell-ok">safe</td><td class="cell-ok">safe, v2 still sees every write</td><td class="cell-bad">safe until the drop, then forward only</td></tr>
+</tbody></table></div>
+<figcaption>Each column is one deploy. At every step the two code versions that can run side by side both work with the schema.</figcaption>
+</figure>
+
+<ul>
+<li>Renames are the classic trap. <code>ALTER TABLE ... RENAME COLUMN</code> breaks the old version the moment it runs. Add, copy, switch, then drop.</li>
+<li>Most <code>ALTER TABLE</code> forms take an <code>ACCESS EXCLUSIVE</code> lock. If a long query holds a conflicting lock, the <code>ALTER</code> waits, and every new query on the table queues behind it. Set a <code>lock_timeout</code> and retry instead.</li>
+<li>Backfill in batches with pauses, not one huge <code>UPDATE</code>. A single big update means WAL spikes, replication lag and table bloat.</li>
+<li>The same idea applies to APIs and message schemas: consumers must accept both the old and the new shape before producers switch.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://martinfowler.com/bliki/ParallelChange.html" target="_blank" rel="noopener">Fowler: parallel change</a></li><li><a href="https://www.postgresql.org/docs/current/sql-altertable.html" target="_blank" rel="noopener">PostgreSQL: <code>ALTER TABLE</code></a></li><li><a href="https://www.postgresql.org/docs/current/runtime-config-client.html#GUC-LOCK-TIMEOUT" target="_blank" rel="noopener">PostgreSQL: <code>lock_timeout</code></a></li></ul></div></article><article class="q" id="q16" data-level="advanced"><header class="q-head"><span class="q-num"><a href="#q16" aria-label="Link to question 16">16</a></span><h3>What is the dual-write problem? How does the transactional outbox solve it?</h3><span class="lv lv-advanced">advanced</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>A service that writes to its database and also publishes an event can't do both atomically. If it crashes in between, the event is lost, or an event announces a change that was rolled back. The outbox pattern writes the event into an <code>outbox</code> table in the same transaction as the business change. A separate relay reads the outbox, publishes to the broker and marks the rows as sent. Delivery becomes at-least-once, so consumers dedupe by event ID.</p></div><div class="details"><figure class="diagram"><pre class="mermaid">sequenceDiagram
+  participant API as Service
+  participant DB as Database
+  participant R as Outbox relay
+  participant B as Broker
+  API-&gt;&gt;DB: BEGIN
+  API-&gt;&gt;DB: INSERT order
+  API-&gt;&gt;DB: INSERT outbox (event_id, OrderPlaced)
+  API-&gt;&gt;DB: COMMIT, both rows or neither
+  loop poll or CDC
+    R-&gt;&gt;DB: SELECT unsent outbox rows
+    R-&gt;&gt;B: publish with event_id as message ID
+    B--&gt;&gt;R: ack
+    R-&gt;&gt;DB: mark rows sent
+  end</pre></figure>
+<ul>
+<li>The relay either polls with <code>SELECT ... FOR UPDATE SKIP LOCKED</code> or uses change data capture, for example Debezium reading the WAL.</li>
+<li>The reverse problem, consuming a message and updating the database exactly once, uses an inbox table of processed message IDs written in the same transaction.</li>
+<li>A crash after publishing but before marking the row sent publishes the event again. That's why consumers have to be idempotent.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://microservices.io/patterns/data/transactional-outbox.html" target="_blank" rel="noopener">microservices.io: transactional outbox</a></li><li><a href="https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html" target="_blank" rel="noopener">Debezium: outbox event router</a></li></ul></div></article><article class="q" id="q17" data-level="advanced"><header class="q-head"><span class="q-num"><a href="#q17" aria-label="Link to question 17">17</a></span><h3>How do you keep data consistent across services? Two-phase commit vs sagas?</h3><span class="lv lv-advanced">advanced</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>Two-phase commit coordinates one atomic commit across several participants. It blocks when the coordinator fails, and most brokers and cloud services don't support it. In microservices the usual answer is a saga: a sequence of local transactions, each one triggering the next. If a step fails, compensating actions undo the earlier steps. The result is eventually consistent, and other requests can see the intermediate states.</p></div><div class="details"><figure class="diagram"><pre class="mermaid">flowchart LR
+  O["1 · create order&lt;br/&gt;PENDING"] --&gt; P["2 · charge payment"] --&gt; S["3 · reserve stock"] --&gt; OK["4 · order CONFIRMED"]
+  S -- "out of stock" --&gt; CP["compensate: refund payment"] --&gt; CO["compensate: cancel order"]</pre></figure>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>Two-phase commit</th>
+<th>Saga</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Atomicity</td>
+<td>all or nothing</td>
+<td>eventual, compensations undo</td>
+</tr>
+<tr>
+<td>Isolation</td>
+<td>locks held until commit</td>
+<td>none, intermediate states are visible</td>
+</tr>
+<tr>
+<td>Availability</td>
+<td>blocks on coordinator or participant failure</td>
+<td>each step stands alone</td>
+</tr>
+<tr>
+<td>Where the complexity lives</td>
+<td>the transaction manager</td>
+<td>your code: compensations, idempotency</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>Orchestration means a central coordinator tells each service what to do. Choreography means services react to each other's events. Past about three steps orchestration is easier to follow and debug. Durable workflow engines like Temporal or AWS Step Functions implement it.</li>
+<li>Compensations must be idempotent, and some actions can't be undone, like a sent email. Design a semantic undo for those, such as sending a correction.</li>
+<li>The best fix comes first: redraw service boundaries so the transaction stays inside one service.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://microservices.io/patterns/data/saga.html" target="_blank" rel="noopener">microservices.io: saga</a></li><li><a href="https://www.cs.cornell.edu/andru/cs711/2002fa/reading/sagas.pdf" target="_blank" rel="noopener">Garcia-Molina and Salem: Sagas, 1987</a></li></ul></div></article><article class="q" id="q18" data-level="advanced"><header class="q-head"><span class="q-num"><a href="#q18" aria-label="Link to question 18">18</a></span><h3>CAP and PACELC: what do they actually say?</h3><span class="lv lv-advanced">advanced</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>CAP says that during a network partition a replicated data store has to choose between consistency, where every read sees the latest write or gets an error, and availability, where every node answers but possibly with stale data. Partitions will happen, so the real statement is "C or A while partitioned". PACELC adds the normal case: else, without a partition, you trade latency against consistency. Synchronous replication is consistent but slower.</p></div><div class="details"><figure class="diagram"><pre class="mermaid">flowchart TD
+  Q{"network partition?"} -- yes --&gt; PA{"choose"}
+  PA --&gt; C1["consistency: the minority side refuses or errors&lt;br/&gt;etcd, Spanner"]
+  PA --&gt; A1["availability: answer with possibly stale data&lt;br/&gt;Cassandra, DynamoDB default reads"]
+  Q -- "no, else" --&gt; EL{"choose"}
+  EL --&gt; L["latency: async replication, read replicas"]
+  EL --&gt; C2["consistency: sync replication, quorum reads"]</pre></figure>
+<ul>
+<li>The C in CAP means linearizability. That's a different thing from the C in ACID, which is about constraints and invariants.</li>
+<li>Real systems let you tune this per operation: quorum reads and writes, reading from the leader or from a replica.</li>
+<li>A concrete case: Postgres with an async read replica gives stale reads, picking latency over consistency. A user reading their own write needs the primary.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://jepsen.io/consistency" target="_blank" rel="noopener">Jepsen: consistency models</a></li><li><a href="https://www.infoq.com/articles/cap-twelve-years-later-how-the-rules-have-changed/" target="_blank" rel="noopener">Brewer: CAP twelve years later</a></li><li><a href="https://www.cs.umd.edu/~abadi/papers/abadi-pacelc.pdf" target="_blank" rel="noopener">Abadi: consistency tradeoffs in modern distributed database design</a></li></ul></div></article><article class="q" id="q19" data-level="advanced"><header class="q-head"><span class="q-num"><a href="#q19" aria-label="Link to question 19">19</a></span><h3>How do you make service-to-service calls resilient? Timeouts, retries, circuit breakers, backpressure?</h3><span class="lv lv-advanced">advanced</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>Every remote call gets a timeout. Retry only idempotent operations, only on transient errors, with exponential backoff, jitter and a cap, because retries multiply load during an outage. A circuit breaker stops calling a failing dependency for a while, so the dependency can recover and callers fail fast. Backpressure keeps one slow component from taking down everything upstream: bounded queues, concurrency limits, and load shedding with <code>429</code> or <code>503</code>.</p></div><div class="details"><figure class="diagram"><pre class="mermaid">stateDiagram-v2
+  [*] --&gt; Closed
+  Closed --&gt; Open: failure rate over threshold
+  Open --&gt; HalfOpen: after a cool-down
+  HalfOpen --&gt; Closed: trial requests succeed
+  HalfOpen --&gt; Open: a trial request fails</pre></figure>
+<div class="hl"><pre><span></span><code><span class="k">use</span><span class="w"> </span><span class="n">std</span><span class="p">::</span><span class="n">time</span><span class="p">::</span><span class="n">Duration</span><span class="p">;</span>
+
+<span class="k">const</span><span class="w"> </span><span class="n">BASE</span><span class="p">:</span><span class="w"> </span><span class="nc">Duration</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Duration</span><span class="p">::</span><span class="n">from_millis</span><span class="p">(</span><span class="mi">100</span><span class="p">);</span>
+<span class="k">const</span><span class="w"> </span><span class="n">CAP</span><span class="p">:</span><span class="w"> </span><span class="nc">Duration</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Duration</span><span class="p">::</span><span class="n">from_secs</span><span class="p">(</span><span class="mi">10</span><span class="p">);</span>
+
+<span class="c1">// Full jitter: sleep a random time between 0 and min(CAP, BASE * 2^attempt).</span>
+<span class="k">fn</span><span class="w"> </span><span class="nf">backoff</span><span class="p">(</span><span class="n">attempt</span><span class="p">:</span><span class="w"> </span><span class="kt">u32</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nc">Duration</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">ceiling</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">BASE</span><span class="p">.</span><span class="n">saturating_mul</span><span class="p">(</span><span class="mi">2</span><span class="k">u32</span><span class="p">.</span><span class="n">saturating_pow</span><span class="p">(</span><span class="n">attempt</span><span class="p">)).</span><span class="n">min</span><span class="p">(</span><span class="n">CAP</span><span class="p">);</span>
+<span class="w">    </span><span class="n">ceiling</span><span class="p">.</span><span class="n">mul_f64</span><span class="p">(</span><span class="n">rand</span><span class="p">::</span><span class="n">random</span><span class="p">::</span><span class="o">&lt;</span><span class="kt">f64</span><span class="o">&gt;</span><span class="p">())</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<ul>
+<li>Retry at one layer only. If three layers each make three attempts, one failure at the bottom turns into 27 calls.</li>
+<li>Timeouts should shrink as you go down the call chain (deadline propagation). Otherwise the caller gives up while the callee keeps working for nobody.</li>
+<li>Bound everything: channel sizes, connection pools, worker counts. An unbounded queue just turns overload into memory growth and latency.</li>
+<li>In Rust, <code>tower</code> middleware covers most of this: <code>timeout</code>, <code>retry</code>, <code>limit::ConcurrencyLimit</code>, <code>load_shed</code>. For backoff, the <code>backon</code> crate.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://builder.aws.com/content/3EumjoZascWd1oZiEgL8ORlv3qE/timeouts-retries-and-backoff-with-jitter" target="_blank" rel="noopener">AWS Builders' Library: timeouts, retries and backoff with jitter</a></li><li><a href="https://martinfowler.com/bliki/CircuitBreaker.html" target="_blank" rel="noopener">Fowler: circuit breaker</a></li><li><a href="https://sre.google/sre-book/handling-overload/" target="_blank" rel="noopener">Google SRE: handling overload</a></li><li><a href="https://docs.rs/tower" target="_blank" rel="noopener"><code>tower</code></a></li></ul></div></article><article class="q" id="q20" data-level="advanced"><header class="q-head"><span class="q-num"><a href="#q20" aria-label="Link to question 20">20</a></span><h3>Transaction isolation levels: which anomalies does each one prevent?</h3><span class="lv lv-advanced">advanced</span></header><button type="button" class="reveal">Show the answer</button><div class="short"><p class="short-label">Short answer</p><p>Isolation defines what concurrent transactions can see of each other. Weaker levels are faster and allow more anomalies. PostgreSQL defaults to Read Committed: each statement sees data committed before that statement started, so two statements in one transaction can see different data. Read-modify-write races, or lost updates, are possible unless you lock with <code>SELECT ... FOR UPDATE</code> or use an atomic update like <code>SET n = n - 1</code>. Serializable makes transactions behave as if they ran one at a time, and you pay by retrying transactions that fail with serialization errors.</p></div><div class="details"><div class="table-wrap"><table>
+<thead>
+<tr>
+<th>PostgreSQL level</th>
+<th>Dirty read</th>
+<th>Non-repeatable read</th>
+<th>Phantom read</th>
+<th>Serialization anomaly, e.g. write skew</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Read Committed (default)</td>
+<td><span class="pill pill-ok">no</span></td>
+<td><span class="pill pill-bad">possible</span></td>
+<td><span class="pill pill-bad">possible</span></td>
+<td><span class="pill pill-bad">possible</span></td>
+</tr>
+<tr>
+<td>Repeatable Read (snapshot)</td>
+<td><span class="pill pill-ok">no</span></td>
+<td><span class="pill pill-ok">no</span></td>
+<td><span class="pill pill-ok">no in PostgreSQL</span></td>
+<td><span class="pill pill-bad">possible</span></td>
+</tr>
+<tr>
+<td>Serializable (SSI)</td>
+<td><span class="pill pill-ok">no</span></td>
+<td><span class="pill pill-ok">no</span></td>
+<td><span class="pill pill-ok">no</span></td>
+<td><span class="pill pill-ok">no</span></td>
+</tr>
+</tbody>
+</table></div>
+<div class="hl"><pre><span></span><code><span class="c1">-- Lost update under Read Committed: two requests both read 10, both write 9.</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">items</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span><span class="w">            </span><span class="c1">-- app computes stock - 1</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">items</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">9</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+
+<span class="c1">-- Fix 1: do the arithmetic in the database.</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">items</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+
+<span class="c1">-- Fix 2: lock the row before reading it.</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">items</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="k">FOR</span><span class="w"> </span><span class="k">UPDATE</span><span class="p">;</span>
+</code></pre></div>
+
+<ul>
+<li>Third fix for lost updates: run the transaction at Repeatable Read. PostgreSQL then fails the second writer with "could not serialize access due to concurrent update", and the app retries.</li>
+<li>Write skew example: two doctors on call each check "is someone else still on call?", both see yes, and both go off call. Only Serializable or explicit locks prevent it.</li>
+<li>Optimistic concurrency at the application level: a <code>version</code> column and <code>UPDATE ... WHERE id = $1 AND version = $2</code>. Zero rows updated means someone else won, so retry or report a conflict.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://www.postgresql.org/docs/current/transaction-iso.html" target="_blank" rel="noopener">PostgreSQL: transaction isolation</a></li><li><a href="https://dataintensive.net/" target="_blank" rel="noopener">Designing Data-Intensive Applications, chapter 7</a></li><li><a href="https://github.com/ept/hermitage" target="_blank" rel="noopener">Hermitage: isolation level tests per database</a></li></ul></div></article></section>
+      <p class="empty" id="no-match" hidden>No question matches. Clear the search or pick another level.</p>
+      <section class="sec changes" id="misconceptions"><div class="sec-head"><span class="sn">+</span><h2>Common misconceptions</h2></div><div class="details"><p>Wrong answers that come up often enough to list. Each row points to the question that covers it.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Misconception</th>
+<th>What's actually true</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>5. TLS</td>
+<td>the client encrypts a session key with the server's public key</td>
+<td>that was RSA key exchange in TLS 1.2 and older. TLS 1.3 derives keys with ephemeral (EC)DHE, and the certificate key only signs the handshake</td>
+</tr>
+<tr>
+<td>1. TDD</td>
+<td>TDD stands for Test-Driven Design</td>
+<td>Test-Driven Development. Better design is a side effect</td>
+</tr>
+<tr>
+<td>11. message brokers</td>
+<td>a broker gives you global ordering and exactly-once delivery</td>
+<td>ordering holds only per partition, stream or queue, and delivery is usually at-least-once, so consumers must be idempotent</td>
+</tr>
+<tr>
+<td>12. CQRS</td>
+<td>CQRS means eventual consistency, event sourcing and two databases</td>
+<td>eventual consistency only comes with asynchronously updated read models. CQRS needs neither event sourcing nor separate databases</td>
+</tr>
+<tr>
+<td>4. protobuf</td>
+<td>protobuf schemas evolve safely by default</td>
+<td>only if field numbers are never changed or reused, and removed fields are reserved</td>
+</tr>
+<tr>
+<td>15. migrations</td>
+<td>versioned migration scripts are enough for zero downtime</td>
+<td>each step must also work with the code version that is still running, take only short locks, and avoid renames</td>
+</tr>
+</tbody>
+</table></div></div></section>
+      <div class="foot">Common wrong answers are collected under <a href="#misconceptions">Common misconceptions</a>. The markdown source is <a href="https://github.com/dommyrock/interview-resources/blob/main/interview_questions_architecture.md" target="_blank" rel="noopener"><code>interview_questions_architecture.md</code></a>.</div>
+    </main>
+  </div>
+</div>
+
+<script>
+(() => {
+  const body = document.body;
+  const articles = [...document.querySelectorAll('article.q')];
+  const sections = [...document.querySelectorAll('section.sec[data-kind="questions"]')];
+  const tocLinks = new Map([...document.querySelectorAll('.toc a[data-q]')].map(a => [a.dataset.q, a]));
+  const search = document.getElementById('q-search');
+  const count = document.getElementById('match-count');
+  const empty = document.getElementById('no-match');
+  const text = new Map(articles.map(a => [a, a.textContent.toLowerCase()]));
+  let level = 'all';
+
+  function apply() {
+    const q = search.value.trim().toLowerCase();
+    let shown = 0;
+    for (const a of articles) {
+      const ok = (level === 'all' || a.dataset.level === level) && (!q || text.get(a).includes(q));
+      a.hidden = !ok;
+      const link = tocLinks.get(a.id);
+      if (link) link.parentElement.hidden = !ok;
+      if (ok) shown++;
+    }
+    for (const s of sections) s.hidden = !s.querySelector('article.q:not([hidden])');
+    document.querySelectorAll('.toc-sec').forEach(li => { li.hidden = !li.querySelector('li:not([hidden]) a'); });
+    empty.hidden = shown !== 0;
+    count.textContent = shown === articles.length ? `${shown} questions` : `${shown} of ${articles.length}`;
+  }
+
+  function press(group, btn) {
+    group.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+  }
+
+  const levelSeg = document.getElementById('level-seg');
+  levelSeg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    level = b.dataset.level; press(levelSeg, b); apply();
+  });
+
+  const viewSeg = document.getElementById('view-seg');
+  viewSeg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    body.classList.remove('view-full', 'view-short', 'view-quiz');
+    body.classList.add('view-' + b.dataset.view);
+    if (b.dataset.view === 'quiz') articles.forEach(a => a.classList.remove('revealed'));
+    press(viewSeg, b);
+  });
+
+  document.addEventListener('click', e => {
+    const r = e.target.closest('.reveal');
+    if (r) { r.closest('article.q').classList.add('revealed'); }
+  });
+
+  search.addEventListener('input', apply);
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && document.activeElement !== search && !e.target.closest('input, textarea')) {
+      e.preventDefault(); search.focus();
+    } else if (e.key === 'Escape' && document.activeElement === search) {
+      search.value = ''; apply(); search.blur();
+    }
+  });
+
+  // Contents: open on wide screens, collapsible on phones.
+  const toc = document.getElementById('toc');
+  const wide = window.matchMedia('(min-width: 980px)');
+  const syncToc = () => { if (wide.matches) toc.open = true; };
+  syncToc();
+  wide.addEventListener('change', syncToc);
+  toc.addEventListener('click', e => { if (e.target.closest('a') && !wide.matches) toc.open = false; });
+
+  // Highlight the question in view.
+  if ('IntersectionObserver' in window) {
+    let current = null;
+    const io = new IntersectionObserver(entries => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        const link = tocLinks.get(en.target.id);
+        if (!link || link === current) continue;
+        current?.classList.remove('current');
+        link.classList.add('current');
+        current = link;
+      }
+    }, { rootMargin: '-20% 0px -70% 0px' });
+    articles.forEach(a => io.observe(a));
+  }
+
+  // Copy buttons on code blocks.
+  document.querySelectorAll('.details > .hl, .stage .hl').forEach(block => {
+    const pre = block.querySelector('pre'); if (!pre) return;
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'copy'; btn.textContent = 'Copy';
+    btn.addEventListener('click', () => {
+      const done = () => { btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = 'Copy'; }, 1400); };
+      const fallback = () => {
+        const range = document.createRange(); range.selectNodeContents(pre);
+        const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+        btn.textContent = 'Selected';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
+      };
+      try { navigator.clipboard.writeText(pre.innerText).then(done, fallback); } catch { fallback(); }
+    });
+    block.appendChild(btn);
+  });
+
+  apply();
+})();
+</script>
