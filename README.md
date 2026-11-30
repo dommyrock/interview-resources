@@ -28,3 +28,63 @@ python3 build/build.py arch interview_questions_architecture.md artifacts/archit
 ```
 
 `--sibling` sets the cross-link between the two pages. `build/extras.py` holds the page config and the custom infographics, and `build/template.html` holds the page's CSS and JS.
+
+## Good Rust resources
+
+### Error handling
+
+#### Stop Forwarding Errors, Start Designing Them (FastLabs)
+
+https://fast.github.io/blog/stop-forwarding-errors-start-designing-them/
+
+#### Modular Errors in Rust (Sabrina Jewson)
+
+https://sabrinajewson.org/blog/errors
+
+#### Error and Panic Discipline (Canonical Rust best practices)
+
+https://canonical.github.io/rust-best-practices/error-and-panic-discipline.html
+
+### API and type design
+
+#### Rust API Guidelines
+
+https://rust-lang.github.io/api-guidelines/about.html
+
+#### The Ultimate Guide to Rust Newtypes (How To Code It)
+
+https://www.howtocodeit.com/guides/ultimate-guide-rust-newtypes
+
+### Architecture
+
+#### Master Hexagonal Architecture in Rust (How To Code It)
+
+https://www.howtocodeit.com/guides/master-hexagonal-architecture-in-rust
+
+#### Dependency Injection in Axum Handlers (TulipeMoutarde)
+
+https://tulipemoutarde.be/posts/2023-08-20-depencency-injection-rust-axum/
+
+### Async, pinning and cancellation
+
+#### Put a Pin on That (Ohad Ravid)
+
+https://ohadravid.github.io/posts/2023-07-put-a-pin-on-that/
+
+#### Cancelling Async Rust (sunshowers)
+
+https://sunshowers.io/posts/cancelling-async-rust/
+
+#### Cancellation Safety in Different Rust Async Runtimes (Bishonen's Blog)
+
+https://bshn.rs/blog/2026-04-01-cancellation-safety-in-async-rust-runtimes/
+
+#### Rust Cancellation Safety Overview (gist)
+
+https://gist.github.com/dommyrock/5dec54f5295b90c2050e873a74914dcf
+
+### Observability
+
+#### Decrusting the `tracing` Crate (Jon Gjengset, video)
+
+https://www.youtube.com/watch?v=21rtHinFA40
