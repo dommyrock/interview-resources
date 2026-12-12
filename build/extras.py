@@ -216,15 +216,15 @@ DISPATCH = (
 
 EXTRAS = {
     ("rust", 8): {"replace_mermaid": {0: DISPATCH}},
-    ("rust", 20): {"replace_mermaid": {0: PIN_SVG}},
-    ("rust", 30): {"replace_mermaid": {1: RUSTC_STAGES}},
-    ("rust", 32): {"after_mermaid": {0: PROC_MACRO_STAGES}},
+    ("rust", 21): {"replace_mermaid": {0: PIN_SVG}},
+    ("rust", 31): {"replace_mermaid": {1: RUSTC_STAGES}},
+    ("rust", 33): {"after_mermaid": {0: PROC_MACRO_STAGES}},
     ("arch", 15): {"after_mermaid": {0: EXPAND_CONTRACT}},
 }
 
 # (doc, question, table index) -> pill mode
 PILL_TABLES = {
-    ("rust", 16, 0): "yesno",
+    ("rust", 17, 0): "yesno",
     ("arch", 20, 0): "anomaly",
 }
 
@@ -233,11 +233,11 @@ TOC_LABELS = {
         1: "Why Rust?", 2: "Ownership and borrowing", 3: "Move, Copy, Clone", 4: "String vs &str",
         5: "Error handling", 6: "Vec vs LinkedList", 7: "Unit vs integration tests", 8: "Generics vs dyn Trait",
         9: "Associated types vs generics", 10: "Fn, FnMut, FnOnce", 11: "Lifetimes and 'static", 12: "Drop and RAII",
-        13: "Box, Rc, Arc, Cell, RefCell, Mutex", 14: "Iterators", 15: "Orphan rule", 16: "Send and Sync",
-        17: "Arc<T> vs Arc<Mutex<T>>", 18: "Sharing state", 19: "Futures and async/await", 20: "Pin",
-        21: "Unpin", 22: "Tokio vs std async", 23: "Tokio runtime", 24: "Send + 'static to spawn", 25: "Cancellation safety",
-        26: "Safety and unsafe", 27: "Soundness", 28: "Undefined behaviour", 29: "Variance and PhantomData",
-        30: "What cargo build does", 31: "build.rs", 32: "Proc macros", 33: "Serde derives",
+        13: "Box, Rc, Arc, Cell, RefCell, Mutex", 14: "Iterators", 15: "Orphan rule", 16: "GATs and HRTBs", 17: "Send and Sync",
+        18: "Arc<T> vs Arc<Mutex<T>>", 19: "Sharing state", 20: "Futures and async/await", 21: "Pin",
+        22: "Unpin", 23: "Tokio vs std async", 24: "Tokio runtime", 25: "Send + 'static to spawn", 26: "Cancellation safety",
+        27: "Safety and unsafe", 28: "Soundness", 29: "Undefined behaviour", 30: "Variance and PhantomData",
+        31: "What cargo build does", 32: "build.rs", 33: "Proc macros", 34: "Serde derives",
     },
     "arch": {
         1: "TDD", 2: "CI/CD on GitHub", 3: "Databases and migrations", 4: "REST, gRPC, protobuf",

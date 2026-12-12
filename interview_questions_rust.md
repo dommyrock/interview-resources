@@ -297,7 +297,7 @@ trait From<T> {                             // many impls per type, one per T
 ```
 
 - Associated types keep bounds short. You write `I: Iterator<Item = u8>` instead of carrying an extra generic through every function.
-- Generic associated types, GATs, are stable since Rust 1.65. They let an associated type take its own lifetime or type parameters, like `type Item<'a> where Self: 'a;`. Question 14 uses one for a lending iterator.
+- Generic associated types, GATs, are stable since Rust 1.65. They let an associated type take its own lifetime or type parameters, like `type Item<'a> where Self: 'a;`. Question 16 explains what they're for.
 
 **Docs:** [Book: advanced traits, associated types](https://doc.rust-lang.org/book/ch20-02-advanced-traits.html) · [Reference: associated items](https://doc.rust-lang.org/reference/items/associated-items.html)
 
@@ -475,7 +475,7 @@ assert_eq!(hits.lock().unwrap()["/"], 2);
 - *Typical uses:* configuration that is reloaded now and then, a routing table, a feature-flag set.
 - *Watch out:* for short critical sections a `Mutex` is often as fast or faster. For read-mostly data that is replaced whole, `Arc` swapping (`arc-swap` crate) avoids readers waiting at all.
 
-**Which one to pick:** decide two things. Does the value need several owners (`Rc`/`Arc`) or one (`Box` or a plain value)? Does it need to change through a shared reference (`Cell`/`RefCell` on one thread, `Mutex`/`RwLock`/atomics across threads)? Then combine the answers, as in the chart below. Questions 17 and 18 go deeper on sharing across threads.
+**Which one to pick:** decide two things. Does the value need several owners (`Rc`/`Arc`) or one (`Box` or a plain value)? Does it need to change through a shared reference (`Cell`/`RefCell` on one thread, `Mutex`/`RwLock`/atomics across threads)? Then combine the answers, as in the chart below. Questions 18 and 19 go deeper on sharing across threads.
 
 ```rust
 use std::cell::RefCell;
@@ -539,7 +539,7 @@ flowchart RL
 - `iter()` yields `&T`, `iter_mut()` yields `&mut T`, `into_iter()` on a `Vec` by value yields `T`. `for x in &v`, `for x in &mut v` and `for x in v` pick these three through `IntoIterator` impls.
 - Iterator chains usually compile to the same machine code as a hand-written loop, and they often skip bounds checks.
 
-**Lending iterator.** With `Iterator`, an `Item` can't borrow from the iterator itself, because the signature of `next(&mut self)` gives `Item` no lifetime to mention. So you can't write an iterator over overlapping mutable windows of a slice: two windows alive at once would alias. A lending iterator ties each item to the `&mut self` borrow of that `next` call, so the caller has to drop one item before asking for the next. GATs make this possible:
+**Lending iterator.** With `Iterator`, an `Item` can't borrow from the iterator itself, because the signature of `next(&mut self)` gives `Item` no lifetime to mention. So you can't write an iterator over overlapping mutable windows of a slice: two windows alive at once would alias. A lending iterator ties each item to the `&mut self` borrow of that `next` call, so the caller has to drop one item before asking for the next. GATs (question 16) make this possible:
 
 ```rust
 trait LendingIterator {
@@ -594,9 +594,69 @@ impl std::fmt::Display for Hex {
 
 **Docs:** [Reference: orphan rules](https://doc.rust-lang.org/reference/items/implementations.html#orphan-rules) · [Book: the newtype pattern](https://doc.rust-lang.org/book/ch20-02-advanced-traits.html)
 
+### 16. GATs and HRTBs: what is each one for?
+
+`advanced`
+
+> **Short answer:** Both deal with lifetimes that a plain trait can't express. A **GAT** (generic associated type, stable since 1.65) is an associated type with its own parameters, like `type Iter<'a>`. Its main purpose: let a trait method return a type that **borrows from `self`**, with a lifetime chosen fresh at each call. An **HRTB** (higher-ranked trait bound) is a bound written `for<'a> ...`. Its main purpose: require that a bound holds **for every lifetime**, so a function can pass in references to its own local data, whose lifetime the caller can't name. Short version: a GAT goes in a trait definition, an HRTB goes in a `where` clause.
+
+| | GAT | HRTB |
+|---|---|---|
+| Syntax | `type Item<'a> where Self: 'a;` | `where F: for<'a> Fn(&'a T)` |
+| Lives in | a trait definition | a bound on a generic |
+| Problem it solves | the output type must borrow from `self`, per call | the bound must hold for lifetimes that only exist inside the function |
+| Typical use | lending iterators, collection traits, "pointer family" traits | callbacks that take references, `for<'de> Deserialize<'de>`, bounds on `&'a T` |
+| How often you write it | when designing library traits | rarely: `Fn(&T)` already means `for<'a> Fn(&'a T)` |
+
+**GAT example:** a trait for "anything that can lend out an iterator over its items".
+
+```rust
+trait Container {
+    type Iter<'a>: Iterator<Item = &'a i32> where Self: 'a;
+    fn iter(&self) -> Self::Iter<'_>;     // the iterator borrows from self
+}
+
+impl Container for Vec<i32> {
+    type Iter<'a> = std::slice::Iter<'a, i32>;
+    fn iter(&self) -> Self::Iter<'_> { self.as_slice().iter() }
+}
+
+fn total<C: Container>(c: &C) -> i32 { c.iter().sum() }
+```
+
+- Without GATs, `type Iter` can't mention the `'a` of `&'a self`. The workaround was a lifetime on the whole trait, `trait Container<'a>`, which then leaked into every bound as `for<'a> Container<'a>`.
+- `where Self: 'a` says the borrow can't outlive the container. The compiler asks for it when the methods imply it.
+- GATs can also take type parameters: `type Pointer<T>: Deref<Target = T>` lets one generic struct choose `Rc` or `Arc` through a `RcFamily` or `ArcFamily` type.
+- A lending iterator (question 14) is the classic GAT use. Traits with GATs can't be used as `dyn Trait` yet.
+
+**HRTB example:** the callback gets a reference to a value that only lives inside the function.
+
+```rust
+fn apply_to_local<F>(f: F) -> usize
+where
+    F: for<'a> Fn(&'a str) -> usize,   // same as F: Fn(&str) -> usize
+{
+    let s = String::from("local");     // the caller can't name this lifetime
+    f(&s)
+}
+
+// With one caller-chosen lifetime instead, it fails:
+// fn broken<'a, F: Fn(&'a str) -> usize>(f: F) -> usize {
+//     let s = String::from("local");
+//     f(&s)   // error[E0597]: `s` does not live long enough
+// }
+```
+
+- `for<'a>` reads as "for all lifetimes `'a`". The bound has to work with whatever borrow the function makes later, not one lifetime fixed by the caller.
+- For `Fn`, `FnMut` and `FnOnce` with references, elision already adds the `for<'a>`, so you rarely write it. You write it for other traits with lifetime parameters.
+- Serde: `T: for<'de> Deserialize<'de>` means `T` can be built from input of any lifetime, so it borrows nothing from the input. `serde::de::DeserializeOwned` is exactly that bound.
+- Bounds on references to a generic: `where for<'a> &'a C: IntoIterator<Item = &'a i32>` accepts any `C` that can be iterated by reference, such as `Vec<i32>` and `[i32; N]`.
+
+**Docs:** [GATs stabilization post](https://blog.rust-lang.org/2022/10/28/gats-stabilization.html) · [Reference: associated types](https://doc.rust-lang.org/reference/items/associated-items.html#associated-types) · [Nomicon: higher-rank trait bounds](https://doc.rust-lang.org/nomicon/hrtb.html) · [Reference: higher-ranked trait bounds](https://doc.rust-lang.org/reference/trait-bounds.html#higher-ranked-trait-bounds) · [Serde: deserializer lifetimes](https://serde.rs/lifetimes.html)
+
 ## 3 · Concurrency
 
-### 16. What do `Send` and `Sync` mean, and why do they matter?
+### 17. What do `Send` and `Sync` mean, and why do they matter?
 
 `intermediate`
 
@@ -641,11 +701,11 @@ unsafe impl Send for RawBuf {}
 ```
 
 - Implementing `Send` or `Sync` by hand is `unsafe`. You're promising something the compiler can't check.
-- A future is `Send` only if everything it keeps alive across an `.await` is `Send`. See question 24.
+- A future is `Send` only if everything it keeps alive across an `.await` is `Send`. See question 25.
 
 **Docs:** [`Send`](https://doc.rust-lang.org/std/marker/trait.Send.html) · [`Sync`](https://doc.rust-lang.org/std/marker/trait.Sync.html) · [Nomicon: Send and Sync](https://doc.rust-lang.org/nomicon/send-and-sync.html) · [Book: `Send` and `Sync`](https://doc.rust-lang.org/book/ch16-04-extensible-concurrency-sync-and-send.html)
 
-### 17. When do you use `Arc<T>` vs `Arc<Mutex<T>>`?
+### 18. When do you use `Arc<T>` vs `Arc<Mutex<T>>`?
 
 `intermediate`
 
@@ -677,13 +737,13 @@ assert_eq!(*hits.lock().unwrap(), 4);
 
 - A single counter or flag is better as an `AtomicU64` or `AtomicBool` than a `Mutex<u64>`.
 - `RwLock` pays off when reads dominate and take a while. For short critical sections a `Mutex` is often faster.
-- Keep critical sections short. Never hold a `std::sync::MutexGuard` across an `.await`. Question 24 explains why.
+- Keep critical sections short. Never hold a `std::sync::MutexGuard` across an `.await`. Question 25 explains why.
 - `lock()` returns a `Result` because of poisoning: another thread panicked while it held the lock.
 - For config that is read constantly and replaced as a whole, look at `arc-swap` or `RwLock<Arc<T>>`.
 
 **Docs:** [`Arc`](https://doc.rust-lang.org/std/sync/struct.Arc.html) · [`Mutex`](https://doc.rust-lang.org/std/sync/struct.Mutex.html) · [`RwLock`](https://doc.rust-lang.org/std/sync/struct.RwLock.html) · [Book: shared-state concurrency](https://doc.rust-lang.org/book/ch16-03-shared-state.html)
 
-### 18. Which patterns do you know for sharing state between threads or tasks?
+### 19. Which patterns do you know for sharing state between threads or tasks?
 
 `intermediate`
 
@@ -742,7 +802,7 @@ flowchart LR
 
 ## 4 · Async
 
-### 19. What is a `Future`, and how does `async`/`await` work underneath?
+### 20. What is a `Future`, and how does `async`/`await` work underneath?
 
 `intermediate`
 
@@ -798,12 +858,12 @@ sequenceDiagram
 
 - `.await` means "poll the inner future, and if it's `Pending`, return `Pending` from my own `poll` too". That's how control climbs back up to the executor.
 - The waker contract: only return `Pending` after arranging for `wake()` to be called. Otherwise the task hangs forever.
-- The state machine can hold a reference to one of its own locals across an `.await`, which makes it self-referential. That's why `poll` takes `Pin<&mut Self>`, see question 20.
+- The state machine can hold a reference to one of its own locals across an `.await`, which makes it self-referential. That's why `poll` takes `Pin<&mut Self>`, see question 21.
 - `async` blocks and closures produce anonymous future types. To name or store one, box it: `Box::pin(fut)` coerces to `Pin<Box<dyn Future<Output = T> + Send>>` when the annotation asks for it and the future is `Send`.
 
 **Docs:** [`Future`](https://doc.rust-lang.org/std/future/trait.Future.html) · [`std::task`](https://doc.rust-lang.org/std/task/index.html) · [Async book](https://rust-lang.github.io/async-book/) · [Tokio tutorial: async in depth](https://tokio.rs/tokio/tutorial/async)
 
-### 20. How does `Pin` work, and why do we need it?
+### 21. How does `Pin` work, and why do we need it?
 
 `advanced`
 
@@ -831,13 +891,13 @@ let fut = pin!(work());          // stack pinning: Pin<&mut impl Future>, stuck 
 let boxed = Box::pin(work());    // heap pinning: Pin<Box<impl Future>>; the Box can move, the future can't
 ```
 
-- You rarely use `Pin` directly because `.await` pins for you. It shows up when you poll a future by reference (`select!` in a loop, question 25), keep futures in a struct, or implement `Future` or `Stream` by hand.
+- You rarely use `Pin` directly because `.await` pins for you. It shows up when you poll a future by reference (`select!` in a loop, question 26), keep futures in a struct, or implement `Future` or `Stream` by hand.
 - Getting a `&mut T` back out of a `Pin<&mut T>` needs `T: Unpin` (`Pin::get_mut`) or `unsafe` (`get_unchecked_mut`).
 - Pin projection, going from a pinned struct to a pinned field, is easy to get wrong by hand. Use `pin-project-lite`.
 
 **Docs:** [`std::pin`](https://doc.rust-lang.org/std/pin/index.html) · [`pin!`](https://doc.rust-lang.org/std/pin/macro.pin.html) · [`Pin`](https://doc.rust-lang.org/std/pin/struct.Pin.html) · [without.boats: Pin](https://without.boats/blog/pin/)
 
-### 21. What do `Unpin` and `!Unpin` mean?
+### 22. What do `Unpin` and `!Unpin` mean?
 
 `advanced`
 
@@ -859,7 +919,7 @@ poll_by_ref(&mut fut);           // fine
 
 **Docs:** [`Unpin`](https://doc.rust-lang.org/std/marker/trait.Unpin.html) · [`PhantomPinned`](https://doc.rust-lang.org/std/marker/struct.PhantomPinned.html) · [`std::pin`](https://doc.rust-lang.org/std/pin/index.html)
 
-### 22. Tokio vs std async: what does Tokio add, and why is it so popular?
+### 23. Tokio vs std async: what does Tokio add, and why is it so popular?
 
 `basic`
 
@@ -882,7 +942,7 @@ A task is your `async` state machine in one heap allocation, together with its s
 - **`Context::waker()`** hands the future a `Waker` for its task, so a leaf future (a socket read, a timer) can tell the runtime when it's worth polling again.
 - **`Waker::clone()`** gives the reactor or timer its own copy of that waker to keep while the task waits.
 - **`Waker::wake()` / `wake_by_ref()`** puts the task back on a run queue so a worker polls it again. The reactor or timer calls it when the event arrives.
-- **`Drop` on the future** cancels the task. It runs the destructors of whatever locals are alive at the current `.await`, see question 25.
+- **`Drop` on the future** cancels the task. It runs the destructors of whatever locals are alive at the current `.await`, see question 26.
 - **`JoinHandle`** is itself a future that resolves to the task's output, and `JoinHandle::abort()` cancels the task from outside.
 - **`RawWakerVTable`** (`clone`, `wake`, `wake_by_ref`, `drop`) is how a runtime implements `Waker`. In Tokio those functions update the task's reference count and schedule it.
 
@@ -933,13 +993,13 @@ Why it's so popular:
 Follow-ups and caveats:
 
 - Tokio doesn't make CPU-bound work faster. Async helps when tasks spend most of their time waiting.
-- Scheduling is cooperative. Blocking inside a task stalls its worker thread. That includes `std::thread::sleep`, blocking I/O, and long compute (question 23).
-- `tokio::spawn` on the multi-threaded runtime needs `Send + 'static` futures (question 24).
+- Scheduling is cooperative. Blocking inside a task stalls its worker thread. That includes `std::thread::sleep`, blocking I/O, and long compute (question 24).
+- `tokio::spawn` on the multi-threaded runtime needs `Send + 'static` futures (question 25).
 - For a few dozen connections, plain threads are simpler and fine. Async also brings function colouring and harder debugging.
 
 **Docs:** [`std::future`](https://doc.rust-lang.org/std/future/index.html) · [`std::thread`](https://doc.rust-lang.org/std/thread/index.html) · [Tokio tutorial](https://tokio.rs/tokio/tutorial) · [When not to use Tokio](https://tokio.rs/tokio/tutorial#when-not-to-use-tokio) · [Async book](https://rust-lang.github.io/async-book/)
 
-### 23. How does the Tokio runtime work? What about the multi-threaded flavor?
+### 24. How does the Tokio runtime work? What about the multi-threaded flavor?
 
 `intermediate`
 
@@ -969,7 +1029,7 @@ flowchart LR
 
 **Docs:** [`tokio::runtime`](https://docs.rs/tokio/latest/tokio/runtime/index.html) · [Making the Tokio scheduler 10x faster](https://tokio.rs/blog/2019-10-scheduler) · [Tokio tutorial](https://tokio.rs/tokio/tutorial) · [Async: what is blocking?](https://ryhl.io/blog/async-what-is-blocking/)
 
-### 24. Why must a future be `Send` and `'static` to be spawned on Tokio?
+### 25. Why must a future be `Send` and `'static` to be spawned on Tokio?
 
 `intermediate`
 
@@ -1018,7 +1078,7 @@ async fn record(stats: Arc<std::sync::Mutex<Stats>>) {
 
 **Docs:** [`tokio::spawn`](https://docs.rs/tokio/latest/tokio/task/fn.spawn.html) · [`LocalSet`](https://docs.rs/tokio/latest/tokio/task/struct.LocalSet.html) · [Tokio tutorial: spawning and the Send bound](https://tokio.rs/tokio/tutorial/spawning) · [Tokio tutorial: shared state](https://tokio.rs/tokio/tutorial/shared-state)
 
-### 25. What is async cancellation? What is cancellation safety, and when does it matter?
+### 26. What is async cancellation? What is cancellation safety, and when does it matter?
 
 `advanced`
 
@@ -1074,7 +1134,7 @@ loop {
 
 ## 5 · Unsafe and soundness
 
-### 26. What is "safety" in Rust? How does it relate to the `unsafe` keyword?
+### 27. What is "safety" in Rust? How does it relate to the `unsafe` keyword?
 
 `intermediate`
 
@@ -1115,7 +1175,7 @@ pub fn first(v: &[u32]) -> Option<u32> {
 
 **Docs:** [Book: unsafe Rust](https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html) · [`unsafe` keyword](https://doc.rust-lang.org/std/keyword.unsafe.html) · [Reference: unsafety](https://doc.rust-lang.org/reference/unsafety.html) · [Rustonomicon](https://doc.rust-lang.org/nomicon/) · [Miri](https://github.com/rust-lang/miri)
 
-### 27. What is soundness? What makes an API unsound?
+### 28. What is soundness? What makes an API unsound?
 
 `advanced`
 
@@ -1141,7 +1201,7 @@ impl Buf {
 
 **Docs:** [Nomicon: how safe and unsafe interact](https://doc.rust-lang.org/nomicon/safe-unsafe-meaning.html) · [Unsafe Code Guidelines glossary](https://rust-lang.github.io/unsafe-code-guidelines/glossary.html) · [Ralf Jung: two kinds of invariants](https://www.ralfj.de/blog/2018/08/22/two-kinds-of-invariants.html)
 
-### 28. What is undefined behaviour? When can it happen in Rust?
+### 29. What is undefined behaviour? When can it happen in Rust?
 
 `advanced`
 
@@ -1173,7 +1233,7 @@ Often mistaken for UB, but defined in Rust: integer overflow, memory leaks (`Box
 
 **Docs:** [Reference: behavior considered undefined](https://doc.rust-lang.org/reference/behavior-considered-undefined.html) · [Nomicon: what unsafe can do](https://doc.rust-lang.org/nomicon/what-unsafe-does.html) · [`MaybeUninit`](https://doc.rust-lang.org/std/mem/union.MaybeUninit.html) · [Miri](https://github.com/rust-lang/miri)
 
-### 29. What is variance, and what is `PhantomData` for?
+### 30. What is variance, and what is `PhantomData` for?
 
 `advanced`
 
@@ -1211,7 +1271,7 @@ println!("{long}");             // if this compiled, `long` would point to freed
 
 ## 6 · Build pipeline and macros
 
-### 30. What happens when you run `cargo build`?
+### 31. What happens when you run `cargo build`?
 
 `intermediate`
 
@@ -1244,7 +1304,7 @@ flowchart LR
 
 **Docs:** [rustc dev guide: overview of the compiler](https://rustc-dev-guide.rust-lang.org/overview.html) · [Cargo: build cache](https://doc.rust-lang.org/cargo/reference/build-cache.html) · [Cargo: feature unification](https://doc.rust-lang.org/cargo/reference/features.html#feature-unification) · [Cargo: profiles](https://doc.rust-lang.org/cargo/reference/profiles.html) · [Cargo: `--timings`](https://doc.rust-lang.org/cargo/reference/timings.html)
 
-### 31. What is `build.rs`? Have you used it?
+### 32. What is `build.rs`? Have you used it?
 
 `intermediate`
 
@@ -1281,7 +1341,7 @@ pub mod api {
 
 **Docs:** [Cargo: build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html) · [Cargo: build script examples](https://doc.rust-lang.org/cargo/reference/build-script-examples.html) · [Cargo: env vars for build scripts](https://doc.rust-lang.org/cargo/reference/environment-variables.html#environment-variables-cargo-sets-for-build-scripts)
 
-### 32. Declarative vs procedural macros: how does a proc macro get from a `TokenStream` to compiled code?
+### 33. Declarative vs procedural macros: how does a proc macro get from a `TokenStream` to compiled code?
 
 `advanced`
 
@@ -1338,11 +1398,11 @@ pub fn describe(input: TokenStream) -> TokenStream {
 
 **Docs:** [Reference: procedural macros](https://doc.rust-lang.org/reference/procedural-macros.html) · [Reference: macros by example](https://doc.rust-lang.org/reference/macros-by-example.html) · [Book: macros](https://doc.rust-lang.org/book/ch20-05-macros.html) · [`syn`](https://docs.rs/syn) · [`quote`](https://docs.rs/quote) · [proc-macro workshop](https://github.com/dtolnay/proc-macro-workshop) · [rustc dev guide: macro expansion](https://rustc-dev-guide.rust-lang.org/macro-expansion.html) · [cargo-expand](https://github.com/dtolnay/cargo-expand)
 
-### 33. How do Serde's derive macros work? When would you write a custom `Deserialize`?
+### 34. How do Serde's derive macros work? When would you write a custom `Deserialize`?
 
 `intermediate`
 
-> **Short answer:** `#[derive(Serialize, Deserialize)]` is a derive proc macro (question 32) that generates trait impls at compile time. There's no runtime reflection. Serde separates data structures from formats through a small data model of 29 types: bool, integers, string, seq, map, struct, enum variants and so on. Your type's `Serialize` impl calls methods on a `Serializer`, and each format crate (`serde_json`, `bincode`, `toml`) implements `Serializer` and `Deserializer`. N types and M formats need N + M impls instead of N × M.
+> **Short answer:** `#[derive(Serialize, Deserialize)]` is a derive proc macro (question 33) that generates trait impls at compile time. There's no runtime reflection. Serde separates data structures from formats through a small data model of 29 types: bool, integers, string, seq, map, struct, enum variants and so on. Your type's `Serialize` impl calls methods on a `Serializer`, and each format crate (`serde_json`, `bincode`, `toml`) implements `Serializer` and `Deserializer`. N types and M formats need N + M impls instead of N × M.
 
 ```rust
 // #[derive(Serialize)] on this struct ...
@@ -1414,13 +1474,14 @@ Wrong answers that come up often enough to list. Each row points to the question
 
 | Question | Misconception | What's actually true |
 |---|---|---|
-| 17. `Arc<T>` vs `Arc<Mutex<T>>` | `Arc` makes any `T` sendable, and `Arc<T>: Sync` only needs `T: Sync` | `Arc<T>` is `Send` and `Sync` only when `T: Send + Sync`, for both traits |
-| 18. sharing patterns | `Arc` on its own gives you shared mutable state | `Arc` alone is read-only. Mutation needs a `Mutex`, an `RwLock` or atomics inside it |
+| 18. `Arc<T>` vs `Arc<Mutex<T>>` | `Arc` makes any `T` sendable, and `Arc<T>: Sync` only needs `T: Sync` | `Arc<T>` is `Send` and `Sync` only when `T: Send + Sync`, for both traits |
+| 19. sharing patterns | `Arc` on its own gives you shared mutable state | `Arc` alone is read-only. Mutation needs a `Mutex`, an `RwLock` or atomics inside it |
 | 13. `Rc`, `Arc`, ... | `Cell` only works with `Copy` types | only `Cell::get` needs `Copy`, and `take` needs `Default`. `set`, `replace` and `swap` work for any `T` |
-| 16. `Send` and `Sync` | `Cell` and `RefCell` can't cross threads at all | they are `Send` when `T: Send`, just not `Sync`. `MutexGuard` is the one that is `!Send` |
-| 26. safety | safety only means memory safety, and FFI is a separate unsafe superpower | safety also rules out data races. Calling FFI falls under "call an `unsafe fn`" |
-| 28. UB | anything odd with pointers or OS APIs counts as UB | UB is the specific list in the Reference: misaligned or dangling derefs, aliasing violations, invalid values, data races, uninit reads. Overflow, leaks and deadlocks are not UB |
+| 17. `Send` and `Sync` | `Cell` and `RefCell` can't cross threads at all | they are `Send` when `T: Send`, just not `Sync`. `MutexGuard` is the one that is `!Send` |
+| 27. safety | safety only means memory safety, and FFI is a separate unsafe superpower | safety also rules out data races. Calling FFI falls under "call an `unsafe fn`" |
+| 29. UB | anything odd with pointers or OS APIs counts as UB | UB is the specific list in the Reference: misaligned or dangling derefs, aliasing violations, invalid values, data races, uninit reads. Overflow, leaks and deadlocks are not UB |
 | 7. tests | integration tests can reach private items | they live in `tests/`, each file is its own crate, and only the public API is visible |
-| 33. Serde | `chrono::DateTime<Utc>` needs `#[serde(with = ...)]` to read RFC 3339 | chrono reads RFC 3339 by default. `time::OffsetDateTime` is the one that needs `time::serde::rfc3339` |
-| 22. Tokio vs std async | Tokio makes code faster, CPU-bound work included | it helps when tasks mostly wait on I/O. CPU-heavy work blocks a worker thread and belongs in `spawn_blocking` or `rayon` |
+| 34. Serde | `chrono::DateTime<Utc>` needs `#[serde(with = ...)]` to read RFC 3339 | chrono reads RFC 3339 by default. `time::OffsetDateTime` is the one that needs `time::serde::rfc3339` |
+| 23. Tokio vs std async | Tokio makes code faster, CPU-bound work included | it helps when tasks mostly wait on I/O. CPU-heavy work blocks a worker thread and belongs in `spawn_blocking` or `rayon` |
+| 16. GATs and HRTBs | every closure that takes a reference needs an explicit `for<'a>` bound | `F: Fn(&T)` already means `for<'a> Fn(&'a T)` through elision. You write `for<'a>` for other traits, such as `for<'de> Deserialize<'de>` |
 | 6. `Vec` vs `LinkedList` | `LinkedList` gives O(1) insert and remove in the middle | in std that needs the unstable cursor API. On stable, use `Vec` or `VecDeque` |
