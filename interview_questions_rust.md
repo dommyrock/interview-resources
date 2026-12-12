@@ -378,19 +378,104 @@ struct Parser<'a> {
 
 **Docs:** [`Drop`](https://doc.rust-lang.org/std/ops/trait.Drop.html) · [Reference: destructors](https://doc.rust-lang.org/reference/destructors.html) · [`mem::forget`](https://doc.rust-lang.org/std/mem/fn.forget.html)
 
-### 13. `Rc`, `Arc`, `Weak`, `Cell`, `RefCell`: what's the difference, and when do you use each?
+### 13. `Box`, `Rc`, `Arc`, `Weak`, `Cell`, `RefCell`, `Mutex`: what is each, and when do you use it?
 
 `intermediate`
 
-> **Short answer:** `Rc` and `Arc` give shared ownership through reference counting. `Arc` uses atomic counters, so it works across threads. `Weak` is a pointer that doesn't keep the value alive, used to break cycles. `Cell` and `RefCell` give interior mutability, which means mutating through `&T`, in single-threaded code. `Cell` does it by moving values in and out. `RefCell` hands out borrows and checks them at runtime.
+> **Short answer:** `Box` puts one value on the heap with a single owner. `Rc` and `Arc` give shared ownership through reference counting; `Arc` uses atomic counters, so it works across threads. `Weak` is a pointer that doesn't keep the value alive, used to break cycles. `Cell` and `RefCell` give interior mutability, which means mutating through `&T`, in single-threaded code: `Cell` by moving values in and out, `RefCell` by handing out borrows it checks at runtime. `Mutex` and `RwLock` are the thread-safe version: a lock you must take before touching the value. The usual pairs are `Rc<RefCell<T>>` on one thread and `Arc<Mutex<T>>` across threads.
 
 | Type | Solves | Thread-safe counterpart | Cost and failure mode |
 |---|---|---|---|
+| `Box<T>` | one owner, value on the heap | `Box<T>` is `Send`/`Sync` if `T` is | one allocation; no runtime checks |
 | `Rc<T>` | many owners on one thread | `Arc<T>` | non-atomic count, `!Send` and `!Sync` |
 | `Arc<T>` | many owners across threads | | atomic count, `Send + Sync` only if `T: Send + Sync` |
 | `Weak<T>` | parent links, caches, breaking cycles | `sync::Weak<T>` | `upgrade()` returns `None` once the value is gone |
 | `Cell<T>` | mutate a small value through `&self` | atomics such as `AtomicUsize` | no references into the value. `get` needs `Copy`, `take` needs `Default`; `set`, `replace` and `swap` work for any `T` |
 | `RefCell<T>` | mutate any value through `&self` | `Mutex<T>`, `RwLock<T>` | runtime borrow flag. `borrow_mut` panics if already borrowed, `try_borrow_mut` returns an error |
+| `Mutex<T>` | mutate shared data across threads | (is the thread-safe one) | blocks while another thread holds the lock; `lock()` returns `Err` if a holder panicked (poisoning); locking twice on one thread deadlocks |
+| `RwLock<T>` | many readers or one writer, across threads | (is the thread-safe one) | more bookkeeping than `Mutex`; writers can wait behind a stream of readers |
+
+**Each type in plain words**
+
+**`Box<T>`: one value on the heap, one owner.** It behaves like the value itself, just stored on the heap. When the `Box` goes out of scope, the value is freed.
+
+- *Use it when:* the size isn't known at compile time, or a type would otherwise contain itself.
+- *Typical uses:* recursive types (`enum Expr { Num(i64), Add(Box<Expr>, Box<Expr>) }`), trait objects (`Box<dyn Error>`, `Vec<Box<dyn Plugin>>`), moving a very large value cheaply.
+
+**`Rc<T>`: several owners, one thread.** A reference-counted pointer. `Rc::clone` doesn't copy the value; it adds one to a counter. The value is freed when the last `Rc` is dropped. Through an `Rc` you can only read.
+
+- *Use it when:* several parts of a single-threaded program need to own the same data, and no single one of them lives longest.
+- *Typical uses:* nodes of a graph or tree shared by several parents, shared settings in a GUI or game, immutable data structures that share their tails.
+
+```rust
+let shared = Rc::new(vec![1, 2, 3]);
+let a = Rc::clone(&shared);       // count = 2, no copy of the Vec
+println!("{}", Rc::strong_count(&a));
+```
+
+**`Arc<T>`: several owners, across threads.** The same as `Rc`, but the counter is atomic, so clones can be sent to other threads. Still read-only on its own.
+
+- *Use it when:* threads or async tasks need to share data that outlives any one of them.
+- *Typical uses:* configuration, a database pool or an HTTP client shared by every request handler (axum's `State`), large read-only lookup tables, `Arc<str>` for strings shared many times.
+
+**`Weak<T>`: a pointer that does not own.** It points at an `Rc`/`Arc` value without keeping it alive. To use it, call `upgrade()`, which returns `Some(Rc<T>)` if the value still exists and `None` if it is gone.
+
+- *Use it when:* two values point at each other. Make one direction `Weak`, or the counts never reach zero and the memory leaks.
+- *Typical uses:* child-to-parent links in a tree, observers and event listeners, caches that should not keep entries alive.
+
+**`Cell<T>`: change a small value through `&self`, one thread.** You never get a reference into a `Cell`; you copy the value out (`get`) or replace it (`set`, `replace`, `take`). That makes it free at runtime and impossible to misuse.
+
+- *Use it when:* a method takes `&self` but needs to update a counter or a flag.
+- *Typical uses:* hit counters, "dirty" flags, a lazily computed `Copy` value.
+
+```rust
+struct Parser { calls: Cell<u32> }
+impl Parser {
+    fn parse(&self, s: &str) { self.calls.set(self.calls.get() + 1); /* ... */ }
+}
+```
+
+**`RefCell<T>`: borrow mutably through `&self`, checked at runtime, one thread.** It applies the normal borrow rules (many `&` or one `&mut`), but when the program runs instead of when it compiles. Breaking them panics.
+
+- *Use it when:* you need `&mut` access to something reached through a shared reference, and you can show that borrows never overlap.
+- *Typical uses:* `Rc<RefCell<T>>` for shared, mutable state on one thread; test doubles that record calls from a `&self` method; memo caches inside `&self` methods.
+
+```rust
+let log = Rc::new(RefCell::new(Vec::new()));
+log.borrow_mut().push("started");   // fine
+let r = log.borrow();
+// log.borrow_mut();                // panics: already borrowed by `r`
+```
+
+**`Mutex<T>`: a lock around a value, across threads.** To touch the value, call `lock()`. It waits until no other thread holds the lock, then returns a guard that acts like `&mut T`. The lock is released when the guard is dropped. Only one thread at a time gets in, so it is safe for many threads to change the same data. It is `RefCell` for threads.
+
+- *Use it when:* several threads or tasks must change the same data, and each change is short.
+- *Typical uses:* an in-memory store or cache shared by request handlers (`Arc<Mutex<HashMap<K, V>>>`), collecting results from worker threads, state of a connection pool or rate limiter.
+- *Watch out:* keep the guard's scope short. Don't hold a `std::sync::Mutex` guard across `.await`: use `tokio::sync::Mutex` if you must, or restructure. For a single number, an atomic (`AtomicU64`) is cheaper. To hand work from one thread to another, a channel is clearer. If a thread panics while holding the lock, `lock()` returns `Err` from then on (poisoning).
+
+```rust
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+let hits = Arc::new(Mutex::new(HashMap::<&str, u32>::new()));
+let workers: Vec<_> = ["/", "/about", "/"].into_iter().map(|page| {
+    let hits = Arc::clone(&hits);
+    thread::spawn(move || {
+        *hits.lock().unwrap().entry(page).or_default() += 1;   // guard dropped at the `;`
+    })
+}).collect();
+for w in workers { w.join().unwrap(); }
+assert_eq!(hits.lock().unwrap()["/"], 2);
+```
+
+**`RwLock<T>`: many readers or one writer, across threads.** Like `Mutex`, but `read()` lets any number of threads read at once, and `write()` waits until it is alone.
+
+- *Use it when:* the data is read far more often than it is written, and reads take a while.
+- *Typical uses:* configuration that is reloaded now and then, a routing table, a feature-flag set.
+- *Watch out:* for short critical sections a `Mutex` is often as fast or faster. For read-mostly data that is replaced whole, `Arc` swapping (`arc-swap` crate) avoids readers waiting at all.
+
+**Which one to pick:** decide two things. Does the value need several owners (`Rc`/`Arc`) or one (`Box` or a plain value)? Does it need to change through a shared reference (`Cell`/`RefCell` on one thread, `Mutex`/`RwLock`/atomics across threads)? Then combine the answers, as in the chart below. Questions 17 and 18 go deeper on sharing across threads.
 
 ```rust
 use std::cell::RefCell;
@@ -420,7 +505,7 @@ flowchart TD
 - Every type in `std::cell` is built on `UnsafeCell`, the only legal way to mutate through a shared reference.
 - `Rc::make_mut` and `Arc::make_mut` give clone-on-write.
 
-**Docs:** [`std::rc`](https://doc.rust-lang.org/std/rc/index.html) · [`Arc`](https://doc.rust-lang.org/std/sync/struct.Arc.html) · [`std::cell`](https://doc.rust-lang.org/std/cell/index.html) · [Book: `RefCell` and interior mutability](https://doc.rust-lang.org/book/ch15-05-interior-mutability.html) · [Book: reference cycles](https://doc.rust-lang.org/book/ch15-06-reference-cycles.html)
+**Docs:** [`Box`](https://doc.rust-lang.org/std/boxed/struct.Box.html) · [`std::rc`](https://doc.rust-lang.org/std/rc/index.html) · [`Arc`](https://doc.rust-lang.org/std/sync/struct.Arc.html) · [`Mutex`](https://doc.rust-lang.org/std/sync/struct.Mutex.html) · [`RwLock`](https://doc.rust-lang.org/std/sync/struct.RwLock.html) · [`std::cell`](https://doc.rust-lang.org/std/cell/index.html) · [Book: `RefCell` and interior mutability](https://doc.rust-lang.org/book/ch15-05-interior-mutability.html) · [Book: reference cycles](https://doc.rust-lang.org/book/ch15-06-reference-cycles.html)
 
 ### 14. What are iterators? Adaptors, `IntoIterator`, `FromIterator`, `for` loops, and lending iterators?
 
@@ -556,7 +641,7 @@ unsafe impl Send for RawBuf {}
 ```
 
 - Implementing `Send` or `Sync` by hand is `unsafe`. You're promising something the compiler can't check.
-- A future is `Send` only if everything it keeps alive across an `.await` is `Send`. See question 23.
+- A future is `Send` only if everything it keeps alive across an `.await` is `Send`. See question 24.
 
 **Docs:** [`Send`](https://doc.rust-lang.org/std/marker/trait.Send.html) · [`Sync`](https://doc.rust-lang.org/std/marker/trait.Sync.html) · [Nomicon: Send and Sync](https://doc.rust-lang.org/nomicon/send-and-sync.html) · [Book: `Send` and `Sync`](https://doc.rust-lang.org/book/ch16-04-extensible-concurrency-sync-and-send.html)
 
@@ -592,7 +677,7 @@ assert_eq!(*hits.lock().unwrap(), 4);
 
 - A single counter or flag is better as an `AtomicU64` or `AtomicBool` than a `Mutex<u64>`.
 - `RwLock` pays off when reads dominate and take a while. For short critical sections a `Mutex` is often faster.
-- Keep critical sections short. Never hold a `std::sync::MutexGuard` across an `.await`. Question 23 explains why.
+- Keep critical sections short. Never hold a `std::sync::MutexGuard` across an `.await`. Question 24 explains why.
 - `lock()` returns a `Result` because of poisoning: another thread panicked while it held the lock.
 - For config that is read constantly and replaced as a whole, look at `arc-swap` or `RwLock<Arc<T>>`.
 
@@ -746,7 +831,7 @@ let fut = pin!(work());          // stack pinning: Pin<&mut impl Future>, stuck 
 let boxed = Box::pin(work());    // heap pinning: Pin<Box<impl Future>>; the Box can move, the future can't
 ```
 
-- You rarely use `Pin` directly because `.await` pins for you. It shows up when you poll a future by reference (`select!` in a loop, question 24), keep futures in a struct, or implement `Future` or `Stream` by hand.
+- You rarely use `Pin` directly because `.await` pins for you. It shows up when you poll a future by reference (`select!` in a loop, question 25), keep futures in a struct, or implement `Future` or `Stream` by hand.
 - Getting a `&mut T` back out of a `Pin<&mut T>` needs `T: Unpin` (`Pin::get_mut`) or `unsafe` (`get_unchecked_mut`).
 - Pin projection, going from a pinned struct to a pinned field, is easy to get wrong by hand. Use `pin-project-lite`.
 
@@ -774,7 +859,87 @@ poll_by_ref(&mut fut);           // fine
 
 **Docs:** [`Unpin`](https://doc.rust-lang.org/std/marker/trait.Unpin.html) · [`PhantomPinned`](https://doc.rust-lang.org/std/marker/struct.PhantomPinned.html) · [`std::pin`](https://doc.rust-lang.org/std/pin/index.html)
 
-### 22. How does the Tokio runtime work? What about the multi-threaded flavor?
+### 22. Tokio vs std async: what does Tokio add, and why is it so popular?
+
+`basic`
+
+> **Short answer:** The standard library gives you the language side of async: `async`/`await` syntax, the `Future` trait and `Waker`. It ships no executor, so nothing polls your futures, and no async I/O or timers. Its concurrency tool is `std::thread`, one OS thread per task, each with its own stack (2 MiB by default for spawned threads), scheduled by the OS. Tokio is the engine: a work-stealing scheduler, an I/O reactor on epoll, kqueue or IOCP, timers, async I/O and async sync primitives. The main benefit is that huge numbers of concurrent I/O-bound tasks run on a few OS threads, because a task waiting on the network holds no thread. It's popular because the networking ecosystem standardized on it.
+
+| | std only | Tokio |
+|---|---|---|
+| Runs futures | no executor; you'd hand-write a `block_on` | multi-threaded work-stealing scheduler, or `current_thread` |
+| Unit of concurrency | OS thread, own stack, OS-scheduled | task: a heap-allocated state machine, scheduled in user space |
+| Practical scale | thousands of threads | millions of tasks |
+| I/O | blocking `std::net`, `std::fs` | async TCP, UDP, Unix sockets, processes, signals; `fs` runs on a blocking pool |
+| Waiting on I/O | the thread is blocked | the task is parked, and the reactor wakes it when the socket is ready |
+| Timers | `thread::sleep` blocks the thread | `sleep`, `timeout`, `interval` |
+| Sync primitives | `Mutex`, `RwLock`, `mpsc`, `Condvar` (they block) | async `Mutex`, `RwLock`, `Semaphore`, `mpsc`, `oneshot`, `broadcast`, `watch` (they `.await`) |
+| Blocking or CPU-heavy work | just run it | send it to `spawn_blocking` or `rayon` |
+
+A task is your `async` state machine in one heap allocation, together with its scheduling state, a reference count and a slot for the output. These methods drive it:
+
+- **`Future::poll(self: Pin<&mut Self>, cx)`** advances the state machine to its next `.await` and returns `Ready(output)` or `Pending`. It's the only way a future makes progress.
+- **`Context::waker()`** hands the future a `Waker` for its task, so a leaf future (a socket read, a timer) can tell the runtime when it's worth polling again.
+- **`Waker::clone()`** gives the reactor or timer its own copy of that waker to keep while the task waits.
+- **`Waker::wake()` / `wake_by_ref()`** puts the task back on a run queue so a worker polls it again. The reactor or timer calls it when the event arrives.
+- **`Drop` on the future** cancels the task. It runs the destructors of whatever locals are alive at the current `.await`, see question 25.
+- **`JoinHandle`** is itself a future that resolves to the task's output, and `JoinHandle::abort()` cancels the task from outside.
+- **`RawWakerVTable`** (`clone`, `wake`, `wake_by_ref`, `drop`) is how a runtime implements `Waker`. In Tokio those functions update the task's reference count and schedule it.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Scheduled: tokio spawn allocates the task
+  Scheduled --> Running: a worker takes it off the run queue
+  Running --> Idle: poll returns Pending, waker handed to reactor or timer
+  Idle --> Scheduled: event arrives, reactor calls wake
+  Running --> Complete: poll returns Ready, output stored in the task
+  Running --> Scheduled: budget used up, task yields
+  Idle --> Cancelled: abort or runtime shutdown
+  Scheduled --> Cancelled: abort or runtime shutdown
+  Complete --> [*]: JoinHandle reads the output, memory freed
+  Cancelled --> [*]: future dropped, locals destroyed
+```
+
+- **Scheduled:** the task waits on a run queue. Polling it now would make progress.
+- **Running:** a worker thread is inside `poll`, so no other thread can touch this task.
+- **Idle:** the task holds no thread and costs only its heap memory. A waker held by the reactor or a timer is its only way back.
+- **Complete / Cancelled:** the future has been dropped. The allocation lives until the last reference (the `JoinHandle` or a leftover waker) goes away.
+
+```rust
+// std: one OS thread per connection
+for stream in std::net::TcpListener::bind("0.0.0.0:8080")?.incoming() {
+    let stream = stream?;
+    std::thread::spawn(move || handle_blocking(stream));   // blocks this thread on every read
+}
+
+// Tokio: one cheap task per connection, a few worker threads in total
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await?;
+    loop {
+        let (stream, _) = listener.accept().await?;
+        tokio::spawn(async move { handle(stream).await });   // parked, not blocking, while it waits
+    }
+}
+```
+
+Why it's so popular:
+
+- **First mature runtime.** It became the de facto standard early and runs in production at large scale.
+- **Ecosystem.** hyper, axum, tonic, reqwest, tower and sqlx are built on it.
+- **Network effect.** Many libraries depend on Tokio's I/O types directly, so picking it keeps them compatible. The main alternative, async-std, has been discontinued.
+- **All in one place.** Runtime, I/O, timers and sync primitives, plus tooling such as `tracing` and `tokio-console`.
+
+Follow-ups and caveats:
+
+- Tokio doesn't make CPU-bound work faster. Async helps when tasks spend most of their time waiting.
+- Scheduling is cooperative. Blocking inside a task stalls its worker thread. That includes `std::thread::sleep`, blocking I/O, and long compute (question 23).
+- `tokio::spawn` on the multi-threaded runtime needs `Send + 'static` futures (question 24).
+- For a few dozen connections, plain threads are simpler and fine. Async also brings function colouring and harder debugging.
+
+**Docs:** [`std::future`](https://doc.rust-lang.org/std/future/index.html) · [`std::thread`](https://doc.rust-lang.org/std/thread/index.html) · [Tokio tutorial](https://tokio.rs/tokio/tutorial) · [When not to use Tokio](https://tokio.rs/tokio/tutorial#when-not-to-use-tokio) · [Async book](https://rust-lang.github.io/async-book/)
+
+### 23. How does the Tokio runtime work? What about the multi-threaded flavor?
 
 `intermediate`
 
@@ -804,11 +969,17 @@ flowchart LR
 
 **Docs:** [`tokio::runtime`](https://docs.rs/tokio/latest/tokio/runtime/index.html) · [Making the Tokio scheduler 10x faster](https://tokio.rs/blog/2019-10-scheduler) · [Tokio tutorial](https://tokio.rs/tokio/tutorial) · [Async: what is blocking?](https://ryhl.io/blog/async-what-is-blocking/)
 
-### 23. Why must a future be `Send` and `'static` to be spawned on Tokio?
+### 24. Why must a future be `Send` and `'static` to be spawned on Tokio?
 
 `intermediate`
 
 > **Short answer:** On the multi-threaded runtime a task can pause on one worker and resume on another, because of work stealing. So the whole future has to be `Send`, including everything it holds across `.await` points. It has to be `'static` because the task can outlive the function that spawned it. Futures that aren't `Send` go on a `LocalSet` with `spawn_local`, which keeps them on one thread.
+
+**Worker vs task:**
+
+- **Worker:** an OS thread owned by the runtime, about one per CPU core. It loops: take a task off a run queue, poll it, repeat. Workers are few and live as long as the runtime.
+- **Task:** a unit of work you create with `tokio::spawn`. It's a future on the heap with no thread or stack of its own. Tasks are many (thousands to millions) and live until the future finishes or is cancelled.
+- **How they relate:** workers run tasks, like CPU cores run OS threads. A task only occupies a worker while it's inside `poll`. At an `.await` that returns `Pending` it frees the worker, and when it's woken, any worker can poll it next. That move between threads is why the future has to be `Send`.
 
 ```rust
 use std::rc::Rc;
@@ -847,7 +1018,7 @@ async fn record(stats: Arc<std::sync::Mutex<Stats>>) {
 
 **Docs:** [`tokio::spawn`](https://docs.rs/tokio/latest/tokio/task/fn.spawn.html) · [`LocalSet`](https://docs.rs/tokio/latest/tokio/task/struct.LocalSet.html) · [Tokio tutorial: spawning and the Send bound](https://tokio.rs/tokio/tutorial/spawning) · [Tokio tutorial: shared state](https://tokio.rs/tokio/tutorial/shared-state)
 
-### 24. What is async cancellation? What is cancellation safety, and when does it matter?
+### 25. What is async cancellation? What is cancellation safety, and when does it matter?
 
 `advanced`
 
@@ -903,7 +1074,7 @@ loop {
 
 ## 5 · Unsafe and soundness
 
-### 25. What is "safety" in Rust? How does it relate to the `unsafe` keyword?
+### 26. What is "safety" in Rust? How does it relate to the `unsafe` keyword?
 
 `intermediate`
 
@@ -944,7 +1115,7 @@ pub fn first(v: &[u32]) -> Option<u32> {
 
 **Docs:** [Book: unsafe Rust](https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html) · [`unsafe` keyword](https://doc.rust-lang.org/std/keyword.unsafe.html) · [Reference: unsafety](https://doc.rust-lang.org/reference/unsafety.html) · [Rustonomicon](https://doc.rust-lang.org/nomicon/) · [Miri](https://github.com/rust-lang/miri)
 
-### 26. What is soundness? What makes an API unsound?
+### 27. What is soundness? What makes an API unsound?
 
 `advanced`
 
@@ -970,7 +1141,7 @@ impl Buf {
 
 **Docs:** [Nomicon: how safe and unsafe interact](https://doc.rust-lang.org/nomicon/safe-unsafe-meaning.html) · [Unsafe Code Guidelines glossary](https://rust-lang.github.io/unsafe-code-guidelines/glossary.html) · [Ralf Jung: two kinds of invariants](https://www.ralfj.de/blog/2018/08/22/two-kinds-of-invariants.html)
 
-### 27. What is undefined behaviour? When can it happen in Rust?
+### 28. What is undefined behaviour? When can it happen in Rust?
 
 `advanced`
 
@@ -1002,7 +1173,7 @@ Often mistaken for UB, but defined in Rust: integer overflow, memory leaks (`Box
 
 **Docs:** [Reference: behavior considered undefined](https://doc.rust-lang.org/reference/behavior-considered-undefined.html) · [Nomicon: what unsafe can do](https://doc.rust-lang.org/nomicon/what-unsafe-does.html) · [`MaybeUninit`](https://doc.rust-lang.org/std/mem/union.MaybeUninit.html) · [Miri](https://github.com/rust-lang/miri)
 
-### 28. What is variance, and what is `PhantomData` for?
+### 29. What is variance, and what is `PhantomData` for?
 
 `advanced`
 
@@ -1040,7 +1211,7 @@ println!("{long}");             // if this compiled, `long` would point to freed
 
 ## 6 · Build pipeline and macros
 
-### 29. What happens when you run `cargo build`?
+### 30. What happens when you run `cargo build`?
 
 `intermediate`
 
@@ -1073,7 +1244,7 @@ flowchart LR
 
 **Docs:** [rustc dev guide: overview of the compiler](https://rustc-dev-guide.rust-lang.org/overview.html) · [Cargo: build cache](https://doc.rust-lang.org/cargo/reference/build-cache.html) · [Cargo: feature unification](https://doc.rust-lang.org/cargo/reference/features.html#feature-unification) · [Cargo: profiles](https://doc.rust-lang.org/cargo/reference/profiles.html) · [Cargo: `--timings`](https://doc.rust-lang.org/cargo/reference/timings.html)
 
-### 30. What is `build.rs`? Have you used it?
+### 31. What is `build.rs`? Have you used it?
 
 `intermediate`
 
@@ -1110,7 +1281,7 @@ pub mod api {
 
 **Docs:** [Cargo: build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html) · [Cargo: build script examples](https://doc.rust-lang.org/cargo/reference/build-script-examples.html) · [Cargo: env vars for build scripts](https://doc.rust-lang.org/cargo/reference/environment-variables.html#environment-variables-cargo-sets-for-build-scripts)
 
-### 31. Declarative vs procedural macros: how does a proc macro get from a `TokenStream` to compiled code?
+### 32. Declarative vs procedural macros: how does a proc macro get from a `TokenStream` to compiled code?
 
 `advanced`
 
@@ -1167,11 +1338,11 @@ pub fn describe(input: TokenStream) -> TokenStream {
 
 **Docs:** [Reference: procedural macros](https://doc.rust-lang.org/reference/procedural-macros.html) · [Reference: macros by example](https://doc.rust-lang.org/reference/macros-by-example.html) · [Book: macros](https://doc.rust-lang.org/book/ch20-05-macros.html) · [`syn`](https://docs.rs/syn) · [`quote`](https://docs.rs/quote) · [proc-macro workshop](https://github.com/dtolnay/proc-macro-workshop) · [rustc dev guide: macro expansion](https://rustc-dev-guide.rust-lang.org/macro-expansion.html) · [cargo-expand](https://github.com/dtolnay/cargo-expand)
 
-### 32. How do Serde's derive macros work? When would you write a custom `Deserialize`?
+### 33. How do Serde's derive macros work? When would you write a custom `Deserialize`?
 
 `intermediate`
 
-> **Short answer:** `#[derive(Serialize, Deserialize)]` is a derive proc macro (question 31) that generates trait impls at compile time. There's no runtime reflection. Serde separates data structures from formats through a small data model of 29 types: bool, integers, string, seq, map, struct, enum variants and so on. Your type's `Serialize` impl calls methods on a `Serializer`, and each format crate (`serde_json`, `bincode`, `toml`) implements `Serializer` and `Deserializer`. N types and M formats need N + M impls instead of N × M.
+> **Short answer:** `#[derive(Serialize, Deserialize)]` is a derive proc macro (question 32) that generates trait impls at compile time. There's no runtime reflection. Serde separates data structures from formats through a small data model of 29 types: bool, integers, string, seq, map, struct, enum variants and so on. Your type's `Serialize` impl calls methods on a `Serializer`, and each format crate (`serde_json`, `bincode`, `toml`) implements `Serializer` and `Deserializer`. N types and M formats need N + M impls instead of N × M.
 
 ```rust
 // #[derive(Serialize)] on this struct ...
@@ -1247,8 +1418,9 @@ Wrong answers that come up often enough to list. Each row points to the question
 | 18. sharing patterns | `Arc` on its own gives you shared mutable state | `Arc` alone is read-only. Mutation needs a `Mutex`, an `RwLock` or atomics inside it |
 | 13. `Rc`, `Arc`, ... | `Cell` only works with `Copy` types | only `Cell::get` needs `Copy`, and `take` needs `Default`. `set`, `replace` and `swap` work for any `T` |
 | 16. `Send` and `Sync` | `Cell` and `RefCell` can't cross threads at all | they are `Send` when `T: Send`, just not `Sync`. `MutexGuard` is the one that is `!Send` |
-| 25. safety | safety only means memory safety, and FFI is a separate unsafe superpower | safety also rules out data races. Calling FFI falls under "call an `unsafe fn`" |
-| 27. UB | anything odd with pointers or OS APIs counts as UB | UB is the specific list in the Reference: misaligned or dangling derefs, aliasing violations, invalid values, data races, uninit reads. Overflow, leaks and deadlocks are not UB |
+| 26. safety | safety only means memory safety, and FFI is a separate unsafe superpower | safety also rules out data races. Calling FFI falls under "call an `unsafe fn`" |
+| 28. UB | anything odd with pointers or OS APIs counts as UB | UB is the specific list in the Reference: misaligned or dangling derefs, aliasing violations, invalid values, data races, uninit reads. Overflow, leaks and deadlocks are not UB |
 | 7. tests | integration tests can reach private items | they live in `tests/`, each file is its own crate, and only the public API is visible |
-| 32. Serde | `chrono::DateTime<Utc>` needs `#[serde(with = ...)]` to read RFC 3339 | chrono reads RFC 3339 by default. `time::OffsetDateTime` is the one that needs `time::serde::rfc3339` |
+| 33. Serde | `chrono::DateTime<Utc>` needs `#[serde(with = ...)]` to read RFC 3339 | chrono reads RFC 3339 by default. `time::OffsetDateTime` is the one that needs `time::serde::rfc3339` |
+| 22. Tokio vs std async | Tokio makes code faster, CPU-bound work included | it helps when tasks mostly wait on I/O. CPU-heavy work blocks a worker thread and belongs in `spawn_blocking` or `rayon` |
 | 6. `Vec` vs `LinkedList` | `LinkedList` gives O(1) insert and remove in the middle | in std that needs the unstable cursor API. On stable, use `Vec` or `VecDeque` |

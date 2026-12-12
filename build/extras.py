@@ -217,8 +217,8 @@ DISPATCH = (
 EXTRAS = {
     ("rust", 8): {"replace_mermaid": {0: DISPATCH}},
     ("rust", 20): {"replace_mermaid": {0: PIN_SVG}},
-    ("rust", 29): {"replace_mermaid": {1: RUSTC_STAGES}},
-    ("rust", 31): {"after_mermaid": {0: PROC_MACRO_STAGES}},
+    ("rust", 30): {"replace_mermaid": {1: RUSTC_STAGES}},
+    ("rust", 32): {"after_mermaid": {0: PROC_MACRO_STAGES}},
     ("arch", 15): {"after_mermaid": {0: EXPAND_CONTRACT}},
 }
 
@@ -233,11 +233,11 @@ TOC_LABELS = {
         1: "Why Rust?", 2: "Ownership and borrowing", 3: "Move, Copy, Clone", 4: "String vs &str",
         5: "Error handling", 6: "Vec vs LinkedList", 7: "Unit vs integration tests", 8: "Generics vs dyn Trait",
         9: "Associated types vs generics", 10: "Fn, FnMut, FnOnce", 11: "Lifetimes and 'static", 12: "Drop and RAII",
-        13: "Rc, Arc, Weak, Cell, RefCell", 14: "Iterators", 15: "Orphan rule", 16: "Send and Sync",
+        13: "Box, Rc, Arc, Cell, RefCell, Mutex", 14: "Iterators", 15: "Orphan rule", 16: "Send and Sync",
         17: "Arc<T> vs Arc<Mutex<T>>", 18: "Sharing state", 19: "Futures and async/await", 20: "Pin",
-        21: "Unpin", 22: "Tokio runtime", 23: "Send + 'static to spawn", 24: "Cancellation safety",
-        25: "Safety and unsafe", 26: "Soundness", 27: "Undefined behaviour", 28: "Variance and PhantomData",
-        29: "What cargo build does", 30: "build.rs", 31: "Proc macros", 32: "Serde derives",
+        21: "Unpin", 22: "Tokio vs std async", 23: "Tokio runtime", 24: "Send + 'static to spawn", 25: "Cancellation safety",
+        26: "Safety and unsafe", 27: "Soundness", 28: "Undefined behaviour", 29: "Variance and PhantomData",
+        30: "What cargo build does", 31: "build.rs", 32: "Proc macros", 33: "Serde derives",
     },
     "arch": {
         1: "TDD", 2: "CI/CD on GitHub", 3: "Databases and migrations", 4: "REST, gRPC, protobuf",

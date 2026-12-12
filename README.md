@@ -4,7 +4,7 @@ Interview questions with short, practical answers, ordered from basic to advance
 
 | File | What's in it |
 |---|---|
-| [`interview_questions_rust.md`](interview_questions_rust.md) | 32 Rust questions: ownership, traits, concurrency, async, unsafe, the build pipeline and macros |
+| [`interview_questions_rust.md`](interview_questions_rust.md) | 33 Rust questions: ownership, traits, concurrency, async, unsafe, the build pipeline and macros |
 | [`interview_questions_architecture.md`](interview_questions_architecture.md) | 20 architecture questions: engineering practice, service design, distributed systems |
 
 Each question opens with the short answer we want to hear from a candidate, followed by details for the interviewer: code, mermaid diagrams, follow-ups and doc links. Every file ends with a list of common misconceptions, each pointing to the question that covers it.
