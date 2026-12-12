@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rust build times: measure, then speed up</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Schibsted+Grotesk:wght@500;700;800&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&display=swap">
+<style>
+/* Layout: sticky filter bar, question index on the left, one reading column on the right. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --sunken: #eef0f4;
+  --fg: #171a21;
+  --muted: #586070;
+  --line: #dde1e8;
+  --accent: #a1561b;
+  --accent-soft: #f8eee3;
+  --accent-ink: #7d4010;
+  --basic: #2f7a4b; --basic-soft: #e4f2e9;
+  --inter: #93570a; --inter-soft: #faefdc;
+  --adv: #6a3fb8; --adv-soft: #eee7fa;
+  --ok: #2f7a4b; --ok-soft: #e4f2e9;
+  --bad: #b42318; --bad-soft: #fce8e6;
+  --cond: #93570a; --cond-soft: #faefdc;
+  --code-bg: #f0f2f6;
+  --code-fg: #1d2129;
+  --c-kw: #8a2a6b; --c-ty: #0b6675; --c-str: #2f6a1f; --c-com: #6b7280;
+  --c-num: #9a4d00; --c-fn: #1f4fbf; --c-mac: #7a3fb8; --c-attr: #85570a; --c-life: #b4441c;
+  --f-display: "Schibsted Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-body: "Source Sans 3", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --surface: #161a20; --sunken: #1b2027; --fg: #e7e9ee; --muted: #9aa2b1; --line: #2a3039;
+    --accent: #e8a066; --accent-soft: #2d2117; --accent-ink: #f3c49c;
+    --basic: #72cf98; --basic-soft: #14291d; --inter: #f0b65c; --inter-soft: #2d2412; --adv: #b89ff5; --adv-soft: #231d37;
+    --ok: #72cf98; --ok-soft: #14291d; --bad: #f28b82; --bad-soft: #361a18; --cond: #f0b65c; --cond-soft: #2d2412;
+    --code-bg: #12161c; --code-fg: #dde1e8;
+    --c-kw: #e28bc8; --c-ty: #6fd0dc; --c-str: #9ad37a; --c-com: #7f8796;
+    --c-num: #f0a45e; --c-fn: #8fb4ff; --c-mac: #c4a3f7; --c-attr: #e6c07b; --c-life: #f0875f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --surface: #161a20; --sunken: #1b2027; --fg: #e7e9ee; --muted: #9aa2b1; --line: #2a3039;
+  --accent: #e8a066; --accent-soft: #2d2117; --accent-ink: #f3c49c;
+  --basic: #72cf98; --basic-soft: #14291d; --inter: #f0b65c; --inter-soft: #2d2412; --adv: #b89ff5; --adv-soft: #231d37;
+  --ok: #72cf98; --ok-soft: #14291d; --bad: #f28b82; --bad-soft: #361a18; --cond: #f0b65c; --cond-soft: #2d2412;
+  --code-bg: #12161c; --code-fg: #dde1e8;
+  --c-kw: #e28bc8; --c-ty: #6fd0dc; --c-str: #9ad37a; --c-com: #7f8796;
+  --c-num: #f0a45e; --c-fn: #8fb4ff; --c-mac: #c4a3f7; --c-attr: #e6c07b; --c-life: #f0875f;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 76px); }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--f-body);
+  font-size: 17px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+body::before {
+  content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px);
+  z-index: 10; background: var(--surface);
+}
+a { color: var(--accent-ink); text-underline-offset: 2px; }
+a:hover { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+code, pre { font-variant-ligatures: none; }
+code { font-family: var(--f-mono); font-size: 0.84em; background: var(--sunken); padding: 0.08em 0.32em; border-radius: 4px; }
+.gutter { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 1240px; margin: 0 auto; }
+
+/* Header */
+.masthead { background: var(--surface); border-bottom: 1px solid var(--line); padding-block: 40px 28px; }
+.eyebrow { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-ink); margin: 0 0 10px; }
+h1 { font-family: var(--f-display); font-weight: 800; font-size: clamp(32px, 5vw, 48px); line-height: 1.05; letter-spacing: -0.02em; margin: 0 0 14px; text-wrap: balance; }
+.lede { max-width: 64ch; color: var(--muted); font-size: 18px; margin: 0 0 20px; }
+.meta { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: baseline; font-size: 14px; color: var(--muted); }
+.meta a { white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 18px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--muted); }
+.legend li { display: flex; gap: 8px; align-items: baseline; }
+
+/* Level pill */
+.lv { display: inline-block; font-family: var(--f-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; white-space: nowrap; line-height: 1.6; }
+.lv-basic { color: var(--basic); background: var(--basic-soft); }
+.lv-intermediate { color: var(--inter); background: var(--inter-soft); }
+.lv-advanced { color: var(--adv); background: var(--adv-soft); }
+
+/* Toolbar */
+.toolbar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); padding-block: 10px; }
+.toolbar .wrap { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.search { flex: 1 1 220px; min-width: 0; position: relative; }
+.search input { width: 100%; font: inherit; font-size: 15px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px 7px 34px; }
+.search input::placeholder { color: var(--muted); }
+.search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); }
+.seg button { font: inherit; font-size: 14px; color: var(--muted); background: none; border: 0; padding: 6px 11px; cursor: pointer; white-space: nowrap; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--fg); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.seg button:hover { color: var(--fg); }
+.count { font-family: var(--f-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; white-space: nowrap; }
+
+/* Body layout */
+.layout { display: grid; grid-template-columns: 1fr; gap: 24px; padding-block: 24px 80px; }
+@media (min-width: 980px) { .layout { grid-template-columns: 250px minmax(0, 1fr); gap: 48px; } }
+.toc { font-size: 14px; min-width: 0; }
+.toc summary { cursor: pointer; font-family: var(--f-display); font-weight: 700; padding: 8px 0; }
+@media (min-width: 980px) {
+  .toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 72px); align-self: start; max-height: calc(100vh - 96px); overflow-y: auto; padding-right: 6px; }
+  .toc summary { display: none; }
+}
+.toc ol { list-style: none; margin: 0; padding: 0; }
+.toc .toc-sec { margin: 0 0 16px; }
+.toc .toc-sec > span { display: block; font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px; }
+.toc a { display: grid; grid-template-columns: 22px 1fr 8px; gap: 6px; align-items: baseline; text-decoration: none; color: var(--fg); padding: 3px 6px; border-radius: 6px; line-height: 1.35; }
+.toc a:hover { background: var(--sunken); }
+.toc a.current { background: var(--accent-soft); color: var(--accent-ink); }
+.toc .n { font-family: var(--f-mono); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.toc .dot { width: 7px; height: 7px; border-radius: 50%; align-self: center; }
+.dot-basic { background: var(--basic); } .dot-intermediate { background: var(--inter); } .dot-advanced { background: var(--adv); }
+
+main { min-width: 0; }
+.sec { margin: 0 0 24px; }
+.sec-head { display: flex; gap: 14px; align-items: baseline; border-bottom: 2px solid var(--fg); padding-bottom: 8px; margin: 8px 0 0; }
+.sec-head .sn { font-family: var(--f-mono); font-size: 13px; color: var(--accent-ink); }
+.sec-head h2 { font-family: var(--f-display); font-weight: 800; font-size: 26px; letter-spacing: -0.01em; margin: 0; }
+
+/* Question */
+.q { padding: 28px 0 30px; border-bottom: 1px solid var(--line); }
+.q-head { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 14px; align-items: baseline; }
+.q-num { font-family: var(--f-mono); font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 2ch; }
+.q-num a { color: inherit; text-decoration: none; }
+.q-num a:hover { color: var(--accent); }
+.q h3 { font-family: var(--f-display); font-weight: 700; font-size: 22px; line-height: 1.25; letter-spacing: -0.005em; margin: 0; text-wrap: balance; }
+.q h3 code { font-size: 0.82em; }
+@media (max-width: 560px) { .q-head { grid-template-columns: auto 1fr; } .q-head .lv { grid-column: 2; justify-self: start; } }
+.short { margin: 16px 0 0; background: var(--accent-soft); border-radius: 10px; padding: 14px 18px 16px; }
+.short .short-label { font-family: var(--f-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-ink); margin: 0 0 4px; }
+.short p { margin: 0; font-size: 17.5px; line-height: 1.55; }
+.short code { background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.reveal { display: none; margin: 16px 0 0; font: inherit; font-size: 15px; font-weight: 600; color: var(--accent-ink); background: var(--accent-soft); border: 1px dashed var(--accent); border-radius: 10px; padding: 12px 18px; width: 100%; text-align: left; cursor: pointer; }
+.details { margin-top: 18px; }
+.details > * { max-width: 72ch; }
+.details > .hl, .details > figure, .details > .table-wrap, .details > .xg { max-width: none; }
+.details p { margin: 0 0 12px; }
+.details ul, .details ol { margin: 0 0 14px; padding-left: 22px; }
+.details li { margin: 0 0 6px; }
+.details li::marker { color: var(--muted); }
+.details strong { font-weight: 600; }
+.details p > strong:first-child { font-family: var(--f-display); font-weight: 700; }
+.docs { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.docs li { margin: 0; }
+.docs a { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; text-decoration: none; color: var(--fg); border: 1px solid var(--line); background: var(--surface); padding: 4px 10px; border-radius: 999px; }
+.docs a:hover { border-color: var(--accent); color: var(--accent-ink); }
+.docs a::after { content: "\2197"; font-size: 11px; color: var(--muted); }
+.docs-label { font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); align-self: center; margin-right: 2px; }
+
+/* View modes */
+.view-short .q .details { display: none; }
+.view-quiz .q:not(.revealed) .short, .view-quiz .q:not(.revealed) .details { display: none; }
+.view-quiz .q:not(.revealed) .reveal { display: block; }
+
+/* Code */
+.hl { position: relative; margin: 6px 0 16px; background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px; }
+.hl pre { margin: 0; padding: 14px 16px; overflow-x: auto; font-family: var(--f-mono); font-size: 13.5px; line-height: 1.6; color: var(--code-fg); tab-size: 4; }
+.hl code { background: none; padding: 0; font-size: inherit; border-radius: 0; }
+.copy { position: absolute; top: 8px; right: 8px; font: inherit; font-family: var(--f-mono); font-size: 11px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.hl:hover .copy, .copy:focus-visible { opacity: 1; }
+@media (hover: none) { .copy { opacity: 1; } }
+.hl .k, .hl .kd, .hl .kn, .hl .kr, .hl .kp, .hl .kc, .hl .bp, .hl .ow { color: var(--c-kw); }
+.hl .kt, .hl .nc, .hl .nb, .hl .nt { color: var(--c-ty); }
+.hl .nf, .hl .nv, .hl .vi { color: var(--c-fn); }
+.hl .fm, .hl .nd { color: var(--c-mac); }
+.hl .s, .hl .s1, .hl .s2, .hl .sc, .hl .se, .hl .sa, .hl .sb, .hl .sh, .hl .dl { color: var(--c-str); }
+.hl .si { color: var(--c-attr); }
+.hl .m, .hl .mi, .hl .mf, .hl .mh, .hl .mb, .hl .mo, .hl .il { color: var(--c-num); }
+.hl .c, .hl .c1, .hl .cm, .hl .cs, .hl .sd, .hl .ch { color: var(--c-com); font-style: italic; }
+.hl .cp, .hl .cpf { color: var(--c-attr); }
+.hl .na { color: var(--c-life); }
+.hl .err { color: inherit; background: none; border: 0; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; margin: 6px 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 15px; line-height: 1.45; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { font-family: var(--f-display); font-weight: 700; font-size: 14px; background: var(--sunken); white-space: nowrap; }
+td:first-child { font-weight: 600; }
+td code, th code { white-space: nowrap; }
+.pill { display: inline-block; font-family: var(--f-mono); font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 6px; white-space: nowrap; }
+.pill code { background: none; padding: 0; font-size: inherit; }
+.pill-ok { color: var(--ok); background: var(--ok-soft); }
+.pill-bad { color: var(--bad); background: var(--bad-soft); }
+.pill-cond { color: var(--cond); background: var(--cond-soft); }
+
+/* Diagrams */
+figure { margin: 8px 0 18px; }
+figure.diagram { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto; }
+figure.diagram pre.mermaid { margin: 0; background: none; font-family: var(--f-body); text-align: center; min-width: 0; }
+figcaption { font-size: 14px; color: var(--muted); margin-top: 10px; max-width: 72ch; }
+
+/* Stage strip infographics */
+.xg { margin: 8px 0 20px; }
+.xg-title { font-family: var(--f-display); font-weight: 700; font-size: 16px; margin: 0 0 10px; }
+.stages { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; counter-reset: st; }
+.stage { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 0 12px; }
+.stage-rail { display: flex; flex-direction: column; align-items: center; }
+.stage-rail .num { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-family: var(--f-mono); font-size: 12px; font-weight: 600; background: var(--surface); border: 1.5px solid var(--accent); color: var(--accent-ink); flex: none; }
+.stage-rail .line { width: 2px; flex: 1; background: var(--line); margin: 2px 0; }
+.stage:last-child .stage-rail .line { display: none; }
+.stage-body { padding: 2px 0 18px; min-width: 0; }
+.stage-top { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.stage-name { font-family: var(--f-display); font-weight: 700; font-size: 16px; }
+.stage-tag { font-family: var(--f-mono); font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+.stage-tag.host { color: var(--accent-ink); border-color: var(--accent); }
+.stage-note { font-size: 15px; color: var(--muted); margin: 2px 0 6px; }
+.stage .hl { margin: 4px 0 0; }
+.stage .hl pre { font-size: 12.5px; padding: 10px 14px; }
+
+/* SVG figures */
+.svgfig { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto; }
+.svgfig svg { display: block; width: 100%; max-width: 760px; min-width: 520px; height: auto; margin: 0 auto; color: var(--fg); font-family: var(--f-mono); }
+.svgfig .box { fill: var(--surface); stroke: currentColor; stroke-width: 1.5; }
+.svgfig .field { fill: var(--sunken); stroke: var(--line); stroke-width: 1; }
+.svgfig .wire { fill: none; stroke: currentColor; stroke-width: 1.8; }
+.svgfig .wire-bad { fill: none; stroke: var(--bad); stroke-width: 1.8; stroke-dasharray: 5 4; }
+.svgfig .ghost { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.svgfig .t { fill: currentColor; font-size: 13px; }
+.svgfig .t-muted { fill: var(--muted); font-size: 12px; }
+.svgfig .t-bad { fill: var(--bad); font-size: 12px; }
+.svgfig .t-head { fill: currentColor; font-size: 13px; font-weight: 600; }
+.svgfig .head-ok { fill: currentColor; }
+.svgfig .head-bad { fill: var(--bad); }
+
+/* Timeline grid (expand / contract) */
+.tl td, .tl th { min-width: 150px; }
+.tl td:first-child, .tl th:first-child { min-width: 110px; }
+.tl .cell-ok { color: var(--ok); }
+.tl .cell-bad { color: var(--bad); }
+
+/* Changes appendix */
+.changes .sec-head h2 { font-size: 22px; }
+.changes p { max-width: 72ch; }
+
+.empty { padding: 40px 0; color: var(--muted); font-size: 17px; }
+.foot { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-block: 24px 40px; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+@media (max-width: 560px) {
+  body { font-size: 16px; }
+  .short p { font-size: 16.5px; }
+  .q h3 { font-size: 20px; }
+  .count { margin-left: 0; }
+}
+
+/* Guide additions */
+.tags { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.tag { display: inline-block; font-family: var(--f-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; white-space: nowrap; line-height: 1.6; }
+.tag-stable { color: var(--ok); background: var(--ok-soft); }
+.tag-nightly { color: var(--adv); background: var(--adv-soft); }
+.tag-crate { color: var(--inter); background: var(--inter-soft); }
+.tag-kind { color: var(--muted); background: var(--sunken); }
+.toc a { grid-template-columns: 22px 1fr 8px; }
+.dot-stable { background: var(--ok); } .dot-nightly { background: var(--adv); } .dot-crate { background: var(--inter); }
+.sec-intro { margin: 18px 0 4px; }
+.sec-intro > * { max-width: 72ch; }
+.sec-intro > .hl, .sec-intro > figure, .sec-intro > .table-wrap, .sec-intro > .xg { max-width: none; }
+.sec-intro p { margin: 0 0 12px; }
+.sec-intro ul, .sec-intro ol { margin: 0 0 14px; padding-left: 22px; }
+.sec-intro li { margin: 0 0 6px; }
+.view-short .q .details { display: none; }
+.view-short .sec-intro { display: none; }
+@media (max-width: 560px) { .q-head { grid-template-columns: auto 1fr; } .q-head .tags { grid-column: 2; justify-content: flex-start; } }
+.callout { border-left: 3px solid var(--accent); background: var(--surface); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 0 0 14px; }
+.callout p:last-child { margin-bottom: 0; }
+
+/* Annotated timings chart */
+.tchart svg { min-width: 640px; max-width: 860px; }
+.tchart .lane { fill: var(--sunken); }
+.tchart .fe { fill: color-mix(in srgb, var(--c-fn) 50%, var(--surface)); }
+.tchart .cg { fill: color-mix(in srgb, var(--adv) 45%, var(--surface)); }
+.tchart .bs { fill: color-mix(in srgb, var(--inter) 45%, var(--surface)); }
+.tchart .lk { fill: color-mix(in srgb, var(--bad) 45%, var(--surface)); }
+.tchart .crit { fill: none; stroke: var(--bad); stroke-width: 2; }
+.tchart .conc { fill: color-mix(in srgb, var(--ok) 22%, transparent); stroke: var(--ok); stroke-width: 1.5; }
+.tchart .ann { fill: var(--bad); font-size: 12px; font-weight: 600; }
+.tchart .ann-line { stroke: var(--bad); stroke-width: 1.2; fill: none; }
+.tchart .axis { stroke: var(--line); stroke-width: 1; }
+.tchart .lbl { fill: currentColor; font-size: 11.5px; }
+.tchart .lbl-muted { fill: var(--muted); font-size: 11px; }
+.legend-row { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13.5px; color: var(--muted); margin: 10px 0 0; padding: 0; list-style: none; }
+.legend-row li { display: flex; gap: 6px; align-items: center; }
+.sw { width: 14px; height: 10px; border-radius: 2px; display: inline-block; }
+
+/* Decision grid */
+.decide { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); margin: 8px 0 20px; }
+.decide .cell { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.decide .sym { font-family: var(--f-display); font-weight: 700; font-size: 15.5px; margin: 0 0 6px; line-height: 1.3; }
+.decide .look { font-size: 14px; color: var(--muted); margin: 0 0 8px; }
+.decide .fix { font-size: 14.5px; margin: 0; }
+.decide .fix a { font-weight: 600; }
+</style>
+<style>
+.toc .toc-head { display: block; padding: 0; background: none; }
+.toc .toc-head:hover { background: none; color: var(--accent-ink); }
+.toc .toc-head span { display: block; font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px; }
+</style>
+</head>
+<body>
+<div class="masthead gutter">
+  <div class="wrap">
+    <p class="eyebrow">Guide · Rust build performance</p>
+    <h1>Rust build times: measure, then speed up</h1>
+    <p class="lede">The tools and settings that show where a Rust build spends its time, and the fixes that match each cause.
+    Every entry says when to use it, whether it works on stable, and when to skip it. Measure first: most fixes help only one kind of slow build.</p>
+    <div class="meta"><span>23 tools and techniques · 9 sections</span>
+    <span>Status checked against Rust 1.100 / Cargo 1.100 (December 2026)</span>
+    <span>Source: <a href="https://github.com/dommyrock/interview-resources/blob/main/build-times/rust_build_times.md" target="_blank" rel="noopener"><code>rust_build_times.md</code></a></span></div>
+    <ul class="legend"><li><span class="tag tag-stable">Stable</span><span>9 · ships with the stable toolchain</span></li><li><span class="tag tag-nightly">Nightly</span><span>6 · needs a nightly toolchain or -z flag</span></li><li><span class="tag tag-crate">Crate</span><span>8 · third-party tool you install</span></li></ul>
+  </div>
+</div>
+
+<div class="toolbar gutter" role="search">
+  <div class="wrap">
+    <label class="search" for="q-search">
+      <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="11" y1="11" x2="15" y2="15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <input id="q-search" type="search" placeholder="Search tools, flags, config  ( / )" autocomplete="off" aria-label="Search tools and techniques">
+    </label>
+    <div class="seg" role="group" aria-label="Filter by purpose" id="kind-seg">
+      <button type="button" data-v="all" aria-pressed="true">All</button>
+      <button type="button" data-v="measure" aria-pressed="false">Measure</button>
+      <button type="button" data-v="speed-up" aria-pressed="false">Speed up</button>
+    </div>
+    <div class="seg" role="group" aria-label="Filter by availability" id="avail-seg">
+      <button type="button" data-v="all" aria-pressed="true">Any</button>
+      <button type="button" data-v="stable" aria-pressed="false">Stable</button>
+      <button type="button" data-v="nightly" aria-pressed="false">Nightly</button>
+      <button type="button" data-v="crate" aria-pressed="false">Crate</button>
+    </div>
+    <div class="seg" role="group" aria-label="What to show" id="view-seg">
+      <button type="button" data-v="full" aria-pressed="true">Full</button>
+      <button type="button" data-v="short" aria-pressed="false" title="Only the 'use it when' summaries">Summaries</button>
+    </div>
+    <span class="count" id="match-count" aria-live="polite"></span>
+  </div>
+</div>
+
+<div class="gutter">
+  <div class="wrap layout">
+    <details class="toc" id="toc">
+      <summary>Contents</summary>
+      <nav aria-label="Sections"><ol><li class="toc-sec"><a href="#sec1" class="toc-head"><span>1 · Start here</span></a></li><li class="toc-sec"><a href="#sec2" class="toc-head"><span>2 · Measure</span></a><ol><li><a href="#t1" data-q="t1"><span class="n">1</span><span>Time builds reliably with hyperfine</span><span class="dot dot-crate" aria-hidden="true"></span></a></li><li><a href="#t2" data-q="t2"><span class="n">2</span><span>cargo build --timings: the timeline of one build</span><span class="dot dot-stable" aria-hidden="true"></span></a></li><li><a href="#t3" data-q="t3"><span class="n">3</span><span>Section timings and build analysis: -Zsection-timings, cargo report</span><span class="dot dot-nightly" aria-hidden="true"></span></a></li><li><a href="#t4" data-q="t4"><span class="n">4</span><span>Why did that rebuild? cargo build -v and fingerprint logs</span><span class="dot dot-stable" aria-hidden="true"></span></a></li><li><a href="#t5" data-q="t5"><span class="n">5</span><span>Inside one crate: -Zself-profile and -Ztime-passes</span><span class="dot dot-nightly" aria-hidden="true"></span></a></li><li><a href="#t6" data-q="t6"><span class="n">6</span><span>Generic bloat: cargo llvm-lines</span><span class="dot dot-crate" aria-hidden="true"></span></a></li><li><a href="#t7" data-q="t7"><span class="n">7</span><span>What do macros cost? -Zmacro-stats and cargo expand</span><span class="dot dot-nightly" aria-hidden="true"></span></a></li><li><a href="#t8" data-q="t8"><span class="n">8</span><span>Duplicates and features: cargo tree (and cargo deny)</span><span class="dot dot-stable" aria-hidden="true"></span></a></li><li><a href="#t9" data-q="t9"><span class="n">9</span><span>Unused dependencies: cargo shear, cargo machete, cargo udeps</span><span class="dot dot-crate" aria-hidden="true"></span></a></li></ol></li><li class="toc-sec"><a href="#sec3" class="toc-head"><span>3 · Speed up: toolchain and profiles</span></a><ol><li><a href="#t10" data-q="t10"><span class="n">10</span><span>cargo wizard: apply a fast-compile profile interactively</span><span class="dot dot-crate" aria-hidden="true"></span></a></li><li><a href="#t11" data-q="t11"><span class="n">11</span><span>Profile settings: debug info, dependency optimisation, build scripts, LTO</span><span class="dot dot-stable" aria-hidden="true"></span></a></li><li><a href="#t12" data-q="t12"><span class="n">12</span><span>A faster linker: lld (default on x86_64 Linux), mold, wild</span><span class="dot dot-stable" aria-hidden="true"></span></a></li><li><a href="#t13" data-q="t13"><span class="n">13</span><span>Huge, mostly unused dependencies: hint-mostly-unused</span><span class="dot dot-nightly" aria-hidden="true"></span></a></li><li><a href="#t14" data-q="t14"><span class="n">14</span><span>Cranelift codegen backend for dev builds</span><span class="dot dot-nightly" aria-hidden="true"></span></a></li><li><a href="#t15" data-q="t15"><span class="n">15</span><span>Parallel frontend: type-check one crate on several threads</span><span class="dot dot-nightly" aria-hidden="true"></span></a></li></ol></li><li class="toc-sec"><a href="#sec4" class="toc-head"><span>4 · Speed up: dependencies and caching</span></a><ol><li><a href="#t16" data-q="t16"><span class="n">16</span><span>Unify features across the workspace: cargo hakari or feature-unification</span><span class="dot dot-crate" aria-hidden="true"></span></a></li><li><a href="#t17" data-q="t17"><span class="n">17</span><span>Shared compiler cache: sccache</span><span class="dot dot-crate" aria-hidden="true"></span></a></li><li><a href="#t18" data-q="t18"><span class="n">18</span><span>CI caching: Swatinem/rust-cache</span><span class="dot dot-crate" aria-hidden="true"></span></a></li><li><a href="#t19" data-q="t19"><span class="n">19</span><span>Docker layer caching: cargo-chef</span><span class="dot dot-crate" aria-hidden="true"></span></a></li></ol></li><li class="toc-sec"><a href="#sec5" class="toc-head"><span>5 · Speed up: code and workspace shape</span></a><ol><li><a href="#t20" data-q="t20"><span class="n">20</span><span>Split big crates, and shorten the chain between them</span><span class="dot dot-stable" aria-hidden="true"></span></a></li><li><a href="#t21" data-q="t21"><span class="n">21</span><span>Limit monomorphization: outline generic code</span><span class="dot dot-stable" aria-hidden="true"></span></a></li><li><a href="#t22" data-q="t22"><span class="n">22</span><span>A fast edit loop: cargo check, bacon, rust-analyzer&#x27;s own target dir</span><span class="dot dot-stable" aria-hidden="true"></span></a></li><li><a href="#t23" data-q="t23"><span class="n">23</span><span>Link a big dependency dynamically in dev</span><span class="dot dot-stable" aria-hidden="true"></span></a></li></ol></li><li class="toc-sec"><a href="#recipes" class="toc-head"><span>Recipes</span></a></li><li class="toc-sec"><a href="#ecosystem-map" class="toc-head"><span>Ecosystem map</span></a></li><li class="toc-sec"><a href="#what-s-coming" class="toc-head"><span>What&#x27;s coming</span></a></li><li class="toc-sec"><a href="#further-reading" class="toc-head"><span>Further reading</span></a></li></ol></nav>
+    </details>
+    <main id="main">
+      <section class="sec" id="sec1"><div class="sec-head"><span class="sn">01</span><h2>Start here</h2></div><div class="sec-intro"><p>Build time is still the most common complaint about Rust. In the project's <a href="https://blog.rust-lang.org/2025/09/10/rust-compiler-performance-survey-2025-results/">2025 compiler performance survey</a> (3,700+ responses), satisfaction averaged 6 out of 10. 55% of respondents wait more than 10 seconds for an incremental rebuild, and 42% had never tried any technique to speed builds up. The techniques respondents found most effective were boring ones: fewer dependencies and features, splitting crates, and a faster linker.</p>
+<p>Most fixes help only one kind of slow build, so measure before changing anything.</p>
+<figure class="xg"><p class="xg-title">The loop</p><ol class="stages"><li class="stage"><div class="stage-rail" aria-hidden="true"><span class="num">1</span><span class="line"></span></div><div class="stage-body"><div class="stage-top"><span class="stage-name">Pick the build that hurts</span></div><p class="stage-note">Clean CI build, incremental rebuild after a one-line edit, <code>cargo check</code> in the editor, or the test binary link. Each has different causes.</p></div></li><li class="stage"><div class="stage-rail" aria-hidden="true"><span class="num">2</span><span class="line"></span></div><div class="stage-body"><div class="stage-top"><span class="stage-name">Time it, the same way each run</span></div><p class="stage-note"><code>hyperfine</code> with a prepare step that touches one file, or <code>cargo build --timings</code> for a clean build. Write the number down.</p></div></li><li class="stage"><div class="stage-rail" aria-hidden="true"><span class="num">3</span><span class="line"></span></div><div class="stage-body"><div class="stage-top"><span class="stage-name">Find which part is slow</span></div><p class="stage-note">Frontend, codegen, linking, build scripts, or a serial chain of crates. The timings report and <code>-Zself-profile</code> tell them apart.</p></div></li><li class="stage"><div class="stage-rail" aria-hidden="true"><span class="num">4</span><span class="line"></span></div><div class="stage-body"><div class="stage-top"><span class="stage-name">Apply the matching fix, one at a time</span></div><p class="stage-note">A faster linker does nothing for a type-check-bound crate; splitting a crate does nothing if linking dominates.</p></div></li><li class="stage"><div class="stage-rail" aria-hidden="true"><span class="num">5</span><span class="line"></span></div><div class="stage-body"><div class="stage-top"><span class="stage-name">Measure again and keep the win</span></div><p class="stage-note">Keep the change only if the number moved. Put the config in the repo so CI and teammates get it.</p></div></li></ol></figure>
+<h3>Four builds, four sets of causes</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Build</th>
+<th>When you wait for it</th>
+<th>Usually dominated by</th>
+<th>First fixes to try</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Clean build</strong></td>
+<td>CI, fresh clone, after <code>cargo clean</code>, after a toolchain update</td>
+<td>Dependencies, build scripts, proc macros, the critical path through the crate graph</td>
+<td>Caching, fewer and lighter dependencies, feature trimming</td>
+</tr>
+<tr>
+<td><strong>Incremental rebuild</strong></td>
+<td>After a small edit, in <code>cargo run</code> / <code>cargo test</code></td>
+<td>Your own crate's frontend, codegen of your crate, and linking</td>
+<td>Faster linker, less debug info, smaller crates, Cranelift</td>
+</tr>
+<tr>
+<td><strong><code>cargo check</code></strong></td>
+<td>Editor diagnostics, rust-analyzer</td>
+<td>Frontend only: macro expansion, type checking, borrow checking</td>
+<td>Separate rust-analyzer target dir, parallel frontend, fewer macros</td>
+</tr>
+<tr>
+<td><strong>Test build</strong></td>
+<td><code>cargo test</code></td>
+<td>Compiling and linking one binary per integration-test file</td>
+<td>One <code>tests/</code> binary with modules, faster linker, nextest for running</td>
+</tr>
+</tbody>
+</table></div>
+<h3>Symptom → where to look → what usually fixes it</h3>
+<div class="decide"><div class="cell"><p class="sym">Clean builds are slow everywhere (CI, fresh clones)</p><p class="look"><b>Look:</b> <code>cargo build --timings</code>: look for a long critical path and for idle cores.</p><p class="fix"><b>Fix:</b> Cache: <a href="#t17">sccache</a>, <a href="#t18">CI cache</a>, <a href="#t19">cargo-chef</a>. Then trim deps: <a href="#t9">unused deps</a>, <a href="#t8">duplicates and features</a>.</p></div><div class="cell"><p class="sym">A one-line edit takes many seconds to rebuild</p><p class="look"><b>Look:</b> <code>hyperfine</code> with <code>touch</code> on one file; then <code>--timings</code> on that rebuild. Is it the link or your crate?</p><p class="fix"><b>Fix:</b> Link-bound: <a href="#t12">faster linker</a>, <a href="#t11">less debug info</a>. Crate-bound: <a href="#t20">split the crate</a>, <a href="#t14">Cranelift</a>.</p></div><div class="cell"><p class="sym">Dependencies rebuild when you switch packages or run tests</p><p class="look"><b>Look:</b> <code>cargo build -v</code> shows <code>Dirty</code> / <code>Fresh</code> reasons; <code>cargo tree -e features -i &lt;dep&gt;</code>.</p><p class="fix"><b>Fix:</b> <a href="#t16">Unify features</a> (hakari, or the nightly workspace setting). Give rust-analyzer <a href="#t22">its own target dir</a>.</p></div><div class="cell"><p class="sym">One crate dominates and keeps all cores but one idle</p><p class="look"><b>Look:</b> <code>--timings</code> bar for that crate; <code>-Zself-profile</code> or <code>cargo llvm-lines</code> on it.</p><p class="fix"><b>Fix:</b> <a href="#t20">Split it</a> so its parts build in parallel. Cut generic bloat: <a href="#t21">outline generic code</a>.</p></div><div class="cell"><p class="sym">Proc macros or build scripts are on the critical path</p><p class="look"><b>Look:</b> <code>--timings</code>: <code>syn</code>, <code>*_derive</code> and <code>build.rs</code> bars at the head of long chains.</p><p class="fix"><b>Fix:</b> Drop or gate the derive behind a feature, <a href="#t11">optimise build deps</a>, check <a href="#t7">macro stats</a>.</p></div><div class="cell"><p class="sym">Release / optimised builds are slow</p><p class="look"><b>Look:</b> <code>--timings</code> with <code>--release</code>: codegen (dark) part of the bars.</p><p class="fix"><b>Fix:</b> Expected: codegen dominates. Tune <a href="#t11">codegen-units and LTO</a> per profile; build release only in CI.</p></div></div></div></section><section class="sec" id="sec2"><div class="sec-head"><span class="sn">02</span><h2>Measure</h2></div><article class="q" id="t1" data-kind="measure" data-avail="crate"><header class="q-head"><span class="q-num"><a href="#t1" aria-label="Link to item 1">01</a></span><h3>Time builds reliably with <code>hyperfine</code></h3><span class="tags"><span class="tag tag-kind">Measure</span><span class="tag tag-crate" title="Third-party tool you install">Crate</span></span></header><div class="short"><p class="short-label">Use it when</p><p>you want a number you can trust before and after a change: a linker swap, a profile tweak, Cranelift, a crate split. One <code>time cargo build</code> run is noise.</p></div><div class="details"><p>Build times vary run to run with disk cache, thermal throttling and background work. <code>hyperfine</code> runs a command several times, reports mean and spread, and compares variants side by side. The <code>--prepare</code> step runs before each timing and lets you choose which build you measure.</p>
+<div class="hl"><pre><span></span><code>cargo<span class="w"> </span>install<span class="w"> </span>hyperfine<span class="w">            </span><span class="c1"># or: brew install hyperfine</span>
+
+<span class="c1"># Clean build of the whole workspace</span>
+hyperfine<span class="w"> </span>--prepare<span class="w"> </span><span class="s1">'cargo clean'</span><span class="w"> </span><span class="s1">'cargo build'</span>
+
+<span class="c1"># Incremental rebuild after touching one file: the build you wait for all day</span>
+hyperfine<span class="w"> </span>--warmup<span class="w"> </span><span class="m">1</span><span class="w"> </span>--prepare<span class="w"> </span><span class="s1">'touch crates/app-core/src/lib.rs'</span><span class="w"> </span><span class="s1">'cargo build'</span>
+
+<span class="c1"># Compare two configurations</span>
+hyperfine<span class="w"> </span>--prepare<span class="w"> </span><span class="s1">'touch src/main.rs'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-n<span class="w"> </span>default<span class="w"> </span><span class="s1">'cargo build'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-n<span class="w"> </span>mold<span class="w">    </span><span class="s1">'RUSTFLAGS="-C link-arg=-fuse-ld=mold" cargo build'</span>
+</code></pre></div>
+
+<p>Do not compare runs where <code>RUSTFLAGS</code> differ unless you mean to: changing <code>RUSTFLAGS</code> invalidates every cached artifact, so the first run after the change is a clean build.</p>
+<p><strong>When to skip:</strong> for the first look at a slow clean build, <code>cargo build --timings</code> tells you more in one run.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://github.com/sharkdp/hyperfine" target="_blank" rel="noopener">hyperfine</a></li></ul></div></article><article class="q" id="t2" data-kind="measure" data-avail="stable"><header class="q-head"><span class="q-num"><a href="#t2" aria-label="Link to item 2">02</a></span><h3><code>cargo build --timings</code>: the timeline of one build</h3><span class="tags"><span class="tag tag-kind">Measure</span><span class="tag tag-stable" title="Ships with the stable toolchain">Stable</span></span></header><div class="short"><p class="short-label">Use it when</p><p>always, first. It shows which crates take longest, which ones block everything after them, and whether your cores sit idle. It works with <code>build</code>, <code>check</code>, <code>test</code>, <code>run</code> and <code>--release</code>.</p></div><div class="details"><div class="hl"><pre><span></span><code>cargo<span class="w"> </span>clean<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>cargo<span class="w"> </span>build<span class="w"> </span>--timings<span class="w">          </span><span class="c1"># clean build</span>
+touch<span class="w"> </span>src/lib.rs<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>cargo<span class="w"> </span>build<span class="w"> </span>--timings<span class="w">     </span><span class="c1"># incremental rebuild</span>
+cargo<span class="w"> </span>build<span class="w"> </span>--release<span class="w"> </span>--timings<span class="w">               </span><span class="c1"># optimised build</span>
+<span class="c1"># Report: target/cargo-timings/cargo-timing.html (plus a timestamped copy)</span>
+</code></pre></div>
+
+<p>Open the HTML report in a browser. It has four parts:</p>
+<ol>
+<li><strong>Summary table:</strong> total time, number of units, maximum concurrency, <code>rustc</code> version and host. "Units" are rustc invocations: one crate built for one profile and target, or one build-script compile or run.</li>
+<li><strong>Unit graph:</strong> one bar per unit on a time axis. The lavender part of a bar is codegen; the part before it is the frontend (parsing, macro expansion, type and borrow checking). Build-script runs are orange. Hover a bar to highlight the units it unblocks. That is how you trace the critical path.</li>
+<li><strong>Concurrency graph:</strong> how many units were waiting (dependencies not ready), inactive (ready but no free job slot) and active, over time. Long stretches with one active unit mean the crate graph is serial and extra cores do not help.</li>
+<li><strong>Unit table:</strong> every unit with total time, codegen time and the features it was built with. Sort by total time to find the expensive crates. The features column shows when a heavy crate was built with features you did not need.</li>
+</ol>
+<figure class="svgfig tchart"><svg viewBox="0 0 1028 432" role="img" aria-labelledby="tc-title tc-desc"><title id="tc-title">Stylised cargo --timings report</title><desc id="tc-desc">Ten compilation units on a 40 second timeline. A chain from proc-macro2 through syn, serde_derive, serde and sqlx-core to the workspace crates forms the critical path. Concurrency is high for the first 14 seconds and drops to one unit after 17 seconds.</desc><line class="axis" x1="178.0" y1="22" x2="178.0" y2="398"/><text class="lbl-muted" x="178.0" y="17" text-anchor="middle">0s</text><line class="axis" x1="283.0" y1="22" x2="283.0" y2="398"/><text class="lbl-muted" x="283.0" y="17" text-anchor="middle">5s</text><line class="axis" x1="388.0" y1="22" x2="388.0" y2="398"/><text class="lbl-muted" x="388.0" y="17" text-anchor="middle">10s</text><line class="axis" x1="493.0" y1="22" x2="493.0" y2="398"/><text class="lbl-muted" x="493.0" y="17" text-anchor="middle">15s</text><line class="axis" x1="598.0" y1="22" x2="598.0" y2="398"/><text class="lbl-muted" x="598.0" y="17" text-anchor="middle">20s</text><line class="axis" x1="703.0" y1="22" x2="703.0" y2="398"/><text class="lbl-muted" x="703.0" y="17" text-anchor="middle">25s</text><line class="axis" x1="808.0" y1="22" x2="808.0" y2="398"/><text class="lbl-muted" x="808.0" y="17" text-anchor="middle">30s</text><line class="axis" x1="913.0" y1="22" x2="913.0" y2="398"/><text class="lbl-muted" x="913.0" y="17" text-anchor="middle">35s</text><line class="axis" x1="1018.0" y1="22" x2="1018.0" y2="398"/><text class="lbl-muted" x="1018.0" y="17" text-anchor="middle">40s</text><text class="lbl" x="168" y="44.0" text-anchor="end">proc-macro2 v1.0</text><rect class="lane" x="178" y="30" width="840.0" height="20" rx="3"/><rect class="fe" x="178.0" y="30" width="25.2" height="20" rx="3"/><rect class="cg" x="203.2" y="30" width="8.400000000000002" height="20" rx="3"/><text class="lbl-muted" x="216.6" y="44.0">1.6s</text><rect class="crit" x="177.0" y="29" width="35.6" height="22" rx="4"/><text class="lbl" x="168" y="71.0" text-anchor="end">syn v2.0</text><rect class="lane" x="178" y="57" width="840.0" height="20" rx="3"/><rect class="fe" x="211.6" y="57" width="151.20000000000002" height="20" rx="3"/><rect class="cg" x="362.8" y="57" width="12.599999999999993" height="20" rx="3"/><text class="lbl-muted" x="380.4" y="71.0">7.8s</text><rect class="crit" x="210.6" y="56" width="165.8" height="22" rx="4"/><text class="lbl" x="168" y="98.0" text-anchor="end">serde_derive v1.0</text><rect class="lane" x="178" y="84" width="840.0" height="20" rx="3"/><rect class="fe" x="375.4" y="84" width="67.19999999999999" height="20" rx="3"/><rect class="cg" x="442.59999999999997" y="84" width="12.599999999999993" height="20" rx="3"/><text class="lbl-muted" x="460.2" y="98.0">3.8s</text><rect class="crit" x="374.4" y="83" width="81.79999999999998" height="22" rx="4"/><text class="lbl" x="168" y="125.0" text-anchor="end">serde v1.0</text><rect class="lane" x="178" y="111" width="840.0" height="20" rx="3"/><rect class="fe" x="455.2" y="111" width="46.200000000000024" height="20" rx="3"/><rect class="cg" x="501.40000000000003" y="111" width="29.400000000000006" height="20" rx="3"/><text class="lbl-muted" x="535.8" y="125.0">3.6s</text><rect class="crit" x="454.2" y="110" width="77.60000000000002" height="22" rx="4"/><text class="lbl" x="168" y="152.0" text-anchor="end">tokio v1.4</text><rect class="lane" x="178" y="138" width="840.0" height="20" rx="3"/><rect class="fe" x="186.4" y="138" width="134.39999999999998" height="20" rx="3"/><rect class="cg" x="320.79999999999995" y="138" width="98.7" height="20" rx="3"/><text class="lbl-muted" x="424.5" y="152.0">11.1s</text><text class="lbl" x="168" y="179.0" text-anchor="end">libsqlite3-sys build.rs</text><rect class="lane" x="178" y="165" width="840.0" height="20" rx="3"/><rect class="bs" x="190.6" y="165" width="289.8" height="20" rx="3"/><text class="lbl-muted" x="485.40000000000003" y="179.0">13.8s</text><text class="lbl" x="168" y="206.0" text-anchor="end">sqlx-core v0.8</text><rect class="lane" x="178" y="192" width="840.0" height="20" rx="3"/><rect class="fe" x="530.8" y="192" width="105.0" height="20" rx="3"/><rect class="cg" x="635.8" y="192" width="58.80000000000001" height="20" rx="3"/><text class="lbl-muted" x="699.6" y="206.0">7.8s</text><rect class="crit" x="529.8" y="191" width="165.8" height="22" rx="4"/><text class="lbl" x="168" y="233.0" text-anchor="end">app-core (yours)</text><rect class="lane" x="178" y="219" width="840.0" height="20" rx="3"/><rect class="fe" x="635.8" y="219" width="109.19999999999999" height="20" rx="3"/><rect class="cg" x="745.0" y="219" width="67.19999999999999" height="20" rx="3"/><text class="lbl-muted" x="817.1999999999999" y="233.0">8.4s</text><rect class="crit" x="634.8" y="218" width="178.39999999999998" height="22" rx="4"/><text class="lbl" x="168" y="260.0" text-anchor="end">app-api (yours)</text><rect class="lane" x="178" y="246" width="840.0" height="20" rx="3"/><rect class="fe" x="745.0" y="246" width="92.39999999999998" height="20" rx="3"/><rect class="cg" x="837.4" y="246" width="46.20000000000006" height="20" rx="3"/><text class="lbl-muted" x="888.6" y="260.0">6.6s</text><rect class="crit" x="744.0" y="245" width="140.60000000000002" height="22" rx="4"/><text class="lbl" x="168" y="287.0" text-anchor="end">app (bin)</text><rect class="lane" x="178" y="273" width="840.0" height="20" rx="3"/><rect class="fe" x="837.4" y="273" width="67.20000000000006" height="20" rx="3"/><rect class="lk" x="904.6" y="273" width="75.60000000000002" height="20" rx="3"/><text class="lbl-muted" x="985.2" y="287.0">6.8s</text><rect class="crit" x="836.4" y="272" width="144.8000000000001" height="22" rx="4"/><text class="lbl" x="168" y="342" text-anchor="end">units running</text><text class="lbl-muted" x="168" y="358" text-anchor="end">(8 cores)</text><line class="axis" x1="178" y1="398" x2="1018.0" y2="398"/><path class="conc" d="M178.0,398 L178.0,363.0 L182.2,363.0 L186.4,354.2 L190.6,345.5 L194.8,345.5 L199.0,345.5 L203.2,345.5 L207.4,345.5 L211.6,345.5 L215.8,345.5 L220.0,345.5 L224.2,345.5 L228.4,345.5 L232.6,345.5 L236.8,345.5 L241.0,345.5 L245.2,345.5 L249.4,345.5 L253.6,345.5 L257.8,345.5 L262.0,345.5 L266.2,345.5 L270.4,345.5 L274.6,345.5 L278.8,345.5 L283.0,345.5 L287.2,345.5 L291.4,345.5 L295.6,345.5 L299.8,345.5 L304.0,354.2 L308.2,354.2 L312.4,354.2 L316.6,354.2 L320.8,354.2 L325.0,354.2 L329.2,354.2 L333.4,354.2 L337.6,354.2 L341.8,354.2 L346.0,354.2 L350.2,354.2 L354.4,354.2 L358.6,354.2 L362.8,354.2 L367.0,354.2 L371.2,354.2 L375.4,354.2 L379.6,354.2 L383.8,354.2 L388.0,354.2 L392.2,354.2 L396.4,354.2 L400.6,354.2 L404.8,354.2 L409.0,354.2 L413.2,371.8 L417.4,371.8 L421.6,380.5 L425.8,380.5 L430.0,380.5 L434.2,380.5 L438.4,380.5 L442.6,380.5 L446.8,380.5 L451.0,380.5 L455.2,380.5 L459.4,380.5 L463.6,380.5 L467.8,380.5 L472.0,380.5 L476.2,380.5 L480.4,380.5 L484.6,389.2 L488.8,389.2 L493.0,389.2 L497.2,389.2 L501.4,389.2 L505.6,389.2 L509.8,389.2 L514.0,389.2 L518.2,389.2 L522.4,389.2 L526.6,389.2 L530.8,389.2 L535.0,389.2 L539.2,389.2 L543.4,389.2 L547.6,389.2 L551.8,389.2 L556.0,389.2 L560.2,389.2 L564.4,389.2 L568.6,389.2 L572.8,389.2 L577.0,389.2 L581.2,389.2 L585.4,389.2 L589.6,389.2 L593.8,389.2 L598.0,389.2 L602.2,389.2 L606.4,389.2 L610.6,389.2 L614.8,389.2 L619.0,389.2 L623.2,389.2 L627.4,389.2 L631.6,389.2 L635.8,389.2 L640.0,380.5 L644.2,380.5 L648.4,380.5 L652.6,380.5 L656.8,380.5 L661.0,380.5 L665.2,380.5 L669.4,380.5 L673.6,380.5 L677.8,380.5 L682.0,380.5 L686.2,380.5 L690.4,380.5 L694.6,380.5 L698.8,389.2 L703.0,389.2 L707.2,389.2 L711.4,389.2 L715.6,389.2 L719.8,389.2 L724.0,389.2 L728.2,389.2 L732.4,389.2 L736.6,389.2 L740.8,389.2 L745.0,389.2 L749.2,380.5 L753.4,380.5 L757.6,380.5 L761.8,380.5 L766.0,380.5 L770.2,380.5 L774.4,380.5 L778.6,380.5 L782.8,380.5 L787.0,380.5 L791.2,380.5 L795.4,380.5 L799.6,380.5 L803.8,380.5 L808.0,380.5 L812.2,380.5 L816.4,389.2 L820.6,389.2 L824.8,389.2 L829.0,389.2 L833.2,389.2 L837.4,389.2 L841.6,380.5 L845.8,380.5 L850.0,380.5 L854.2,380.5 L858.4,380.5 L862.6,380.5 L866.8,380.5 L871.0,380.5 L875.2,380.5 L879.4,380.5 L883.6,380.5 L887.8,389.2 L892.0,389.2 L896.2,389.2 L900.4,389.2 L904.6,389.2 L908.8,389.2 L913.0,389.2 L917.2,389.2 L921.4,389.2 L925.6,389.2 L929.8,389.2 L934.0,389.2 L938.2,389.2 L942.4,389.2 L946.6,389.2 L950.8,389.2 L955.0,389.2 L959.2,389.2 L963.4,389.2 L967.6,389.2 L971.8,389.2 L976.0,389.2 L980.2,398.0 L980.2,398 Z"/><circle cx="287.2" cy="67.0" r="9" fill="var(--bad)"/><text x="287.2" y="71.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--surface)">1</text><circle cx="335.5" cy="175.0" r="9" fill="var(--bad)"/><text x="335.5" y="179.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--surface)">2</text><circle cx="724.0" cy="373.25" r="9" fill="var(--bad)"/><text x="724.0" y="377.25" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--surface)">3</text><circle cx="942.4" cy="283.0" r="9" fill="var(--bad)"/><text x="942.4" y="287.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--surface)">4</text></svg><ul class="legend-row"><li><span class="sw" style="background:color-mix(in srgb, var(--c-fn) 50%, var(--surface))"></span>frontend: parse, expand, type-check (until .rmeta is ready)</li><li><span class="sw" style="background:color-mix(in srgb, var(--adv) 45%, var(--surface))"></span>codegen: LLVM</li><li><span class="sw" style="background:color-mix(in srgb, var(--inter) 45%, var(--surface))"></span>build script run</li><li><span class="sw" style="background:color-mix(in srgb, var(--bad) 45%, var(--surface))"></span>link</li><li><span class="sw" style="border:2px solid var(--bad)"></span>critical path</li></ul><figcaption>A made-up but typical clean build, drawn the way the report draws it. <b>1</b> <code>syn</code> sits at the head of a chain (<code>syn → serde_derive → serde → sqlx-core → your crates</code>): nothing below it can start until it finishes. <b>2</b> A build script compiling bundled C code takes 14 seconds, but it runs in parallel and is off the critical path, so making it faster gains nothing. <b>3</b> From 17 seconds on, only one unit runs at a time: the build is a serial chain of your own crates, and 7 of 8 cores sit idle. <b>4</b> Linking the binary takes 3.6 seconds, and you pay it again on every incremental rebuild. Codegen of a dependency overlaps with its dependents because of pipelining: they start once its <code>.rmeta</code> is ready, at the end of the light part.</figcaption></figure>
+<p><strong>How to read it, in order:</strong></p>
+<ul>
+<li><strong>Find the long poles.</strong> The few longest bars are usually <code>syn</code>, a <code>*_derive</code> crate, a <code>-sys</code> crate's build script, a large framework crate, or your own biggest crate.</li>
+<li><strong>Follow the critical path.</strong> A slow crate matters only if something waits for it. A 14-second build script running next to other work costs nothing; a 7-second <code>syn</code> at the head of a chain delays everything below it.</li>
+<li><strong>Look at the concurrency graph's tail.</strong> If the last third of the build runs one unit at a time, the cost is your own crate chain. Splitting crates or cutting edges between them helps; more cores do not.</li>
+<li><strong>Compare frontend and codegen.</strong> A mostly-frontend bar points to macros, generics and trait solving. Use <code>-Zself-profile</code> (item 5) and <code>-Zmacro-stats</code> (item 7). A mostly-codegen bar points to monomorphization (<code>cargo llvm-lines</code>, item 6) or to optimisation level.</li>
+<li><strong>Look at the end.</strong> For binaries, the final unit includes linking. If that bar dominates an incremental rebuild, fix the linker (item 12) and debug info (item 11), not your code.</li>
+</ul>
+<p><strong>Pipelining.</strong> A dependent crate starts as soon as its dependencies' metadata (<code>.rmeta</code>) is ready, at the end of their frontend, so codegen of a dependency overlaps with the frontend of the crates above it. That is why a crate's lavender part runs in parallel with others. <code>cargo check</code> stops after metadata and never runs codegen.</p>
+<p>Recent changes: the report scales to the window (1.90), renders with SVG for large builds (1.94, the only renderer since 1.95), and lists only units that actually ran rather than fresh ones (1.99).</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://doc.rust-lang.org/cargo/reference/timings.html" target="_blank" rel="noopener">Cargo Book: Reporting build timings</a></li><li><a href="https://doc.rust-lang.org/cargo/guide/build-performance.html" target="_blank" rel="noopener">Cargo Book: Optimizing build performance</a></li></ul></div></article><article class="q" id="t3" data-kind="measure" data-avail="nightly"><header class="q-head"><span class="q-num"><a href="#t3" aria-label="Link to item 3">03</a></span><h3>Section timings and build analysis: <code>-Zsection-timings</code>, <code>cargo report</code></h3><span class="tags"><span class="tag tag-kind">Measure</span><span class="tag tag-nightly" title="Needs a nightly toolchain or -Z flag">Nightly</span></span></header><div class="short"><p class="short-label">Use it when</p><p>the stable report's frontend/codegen split is not enough, or you want to know after the fact why Cargo rebuilt something. Nightly Cargo only.</p></div><div class="details"><p><code>-Zsection-timings</code> splits each unit's bar into more sections than frontend and codegen, including linking:</p>
+<div class="hl"><pre><span></span><code>cargo<span class="w"> </span>+nightly<span class="w"> </span>build<span class="w"> </span>-Zsection-timings<span class="w"> </span>--timings
+</code></pre></div>
+
+<p><code>-Zbuild-analysis</code> makes Cargo write a JSONL log of every build session to <code>$CARGO_HOME/log/</code>. The <code>cargo report</code> subcommands read it:</p>
+<div class="hl"><pre><span></span><code><span class="c1"># ~/.cargo/config.toml (nightly Cargo)</span>
+<span class="k">[unstable]</span>
+<span class="n">build-analysis</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+
+<span class="k">[build.analysis]</span>
+<span class="n">enabled</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>cargo<span class="w"> </span>+nightly<span class="w"> </span>report<span class="w"> </span>sessions<span class="w">     </span><span class="c1"># list recorded builds</span>
+cargo<span class="w"> </span>+nightly<span class="w"> </span>report<span class="w"> </span>timings<span class="w">      </span><span class="c1"># rebuild the --timings HTML report for a past session</span>
+cargo<span class="w"> </span>+nightly<span class="w"> </span>report<span class="w"> </span>rebuilds<span class="w">     </span><span class="c1"># why each unit was rebuilt in a session</span>
+</code></pre></div>
+
+<p><code>cargo report rebuilds</code> answers the question of item 4 without a rerun. Nightly 1.101 also adds <code>-Zmem-stats</code> for peak memory per unit, useful when parallel builds run out of RAM in CI.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://doc.rust-lang.org/cargo/reference/unstable.html" target="_blank" rel="noopener">Cargo Book: unstable features</a></li><li><a href="https://doc.rust-lang.org/nightly/cargo/CHANGELOG.html" target="_blank" rel="noopener">Cargo changelog</a></li></ul></div></article><article class="q" id="t4" data-kind="measure" data-avail="stable"><header class="q-head"><span class="q-num"><a href="#t4" aria-label="Link to item 4">04</a></span><h3>Why did that rebuild? <code>cargo build -v</code> and fingerprint logs</h3><span class="tags"><span class="tag tag-kind">Measure</span><span class="tag tag-stable" title="Ships with the stable toolchain">Stable</span></span></header><div class="short"><p class="short-label">Use it when</p><p>dependencies rebuild when you did not expect it: after switching between <code>-p</code> packages, after running tests, after rust-analyzer ran, or on every CI run.</p></div><div class="details"><p>Cargo decides whether a unit is fresh from a fingerprint: source mtimes, the profile, enabled features, <code>RUSTFLAGS</code>, environment variables read with <code>env!</code>, and <code>build.rs</code> <code>rerun-if</code> rules. With <code>-v</code>, Cargo prints <code>Dirty</code> with the reason, or <code>Fresh</code>:</p>
+<div class="hl"><pre><span></span><code>cargo<span class="w"> </span>build<span class="w"> </span>-v<span class="w"> </span><span class="m">2</span>&gt;<span class="p">&amp;</span><span class="m">1</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-E<span class="w"> </span><span class="s1">'Dirty|Fresh'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>head
+<span class="c1">#   Dirty serde v1.0.219: the list of features changed</span>
+<span class="c1">#   Dirty app-core v0.1.0: the file `crates/app-core/src/lib.rs` has changed (...)</span>
+
+<span class="c1"># More detail on each fingerprint comparison</span>
+<span class="nv">CARGO_LOG</span><span class="o">=</span>cargo::core::compiler::fingerprint<span class="o">=</span>info<span class="w"> </span>cargo<span class="w"> </span>build<span class="w"> </span><span class="m">2</span>&gt;<span class="p">&amp;</span><span class="m">1</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>less
+</code></pre></div>
+
+<p>Common causes and fixes:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Reason in the log</th>
+<th>Cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>the list of features changed</code></td>
+<td>Different workspace members turn on different features of a shared dependency</td>
+<td>Unify features (item 16)</td>
+</tr>
+<tr>
+<td><code>the rustflags changed</code></td>
+<td>rust-analyzer, an IDE or a script builds with different <code>RUSTFLAGS</code> into the same target dir</td>
+<td>Give rust-analyzer its own target dir (item 22); set flags in <code>.cargo/config.toml</code> instead of the shell</td>
+</tr>
+<tr>
+<td><code>the env variable ... changed</code></td>
+<td>A build script declares <code>rerun-if-env-changed</code> on something that varies per run</td>
+<td>Fix the build script or stabilise the variable</td>
+</tr>
+<tr>
+<td><code>the file ... has changed</code> for files you did not edit</td>
+<td>A build script without <code>rerun-if-changed</code> watches the whole package; a code generator rewrites files</td>
+<td>Add precise <code>cargo::rerun-if-changed=</code> lines; make generators write only when content changes</td>
+</tr>
+</tbody>
+</table></div><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://doc.rust-lang.org/cargo/reference/build-scripts.html#rerun-if-changed" target="_blank" rel="noopener">Cargo Book: build scripts and rerun-if-changed</a></li><li><a href="https://doc.rust-lang.org/cargo/reference/environment-variables.html" target="_blank" rel="noopener">Cargo Book: environment variables</a></li></ul></div></article><article class="q" id="t5" data-kind="measure" data-avail="nightly"><header class="q-head"><span class="q-num"><a href="#t5" aria-label="Link to item 5">05</a></span><h3>Inside one crate: <code>-Zself-profile</code> and <code>-Ztime-passes</code></h3><span class="tags"><span class="tag tag-kind">Measure</span><span class="tag tag-nightly" title="Needs a nightly toolchain or -Z flag">Nightly</span></span></header><div class="short"><p class="short-label">Use it when</p><p><code>--timings</code> points to one crate that is slow in the frontend and you need to know which part of the compiler is slow: macro expansion, type checking, trait solving, borrow checking or LLVM.</p></div><div class="details"><p><code>-Ztime-passes</code> prints wall time per compiler pass. It is quick and coarse:</p>
+<div class="hl"><pre><span></span><code>cargo<span class="w"> </span>+nightly<span class="w"> </span>rustc<span class="w"> </span>-p<span class="w"> </span>app-core<span class="w"> </span>--<span class="w"> </span>-Ztime-passes<span class="w"> </span><span class="m">2</span>&gt;<span class="p">&amp;</span><span class="m">1</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>less
+</code></pre></div>
+
+<p><code>-Zself-profile</code> records every compiler query to a <code>.mm_profdata</code> file, and the tools from the <code>measureme</code> repository analyse it. They are not published to crates.io under these names; install them from Git:</p>
+<div class="hl"><pre><span></span><code>cargo<span class="w"> </span>install<span class="w"> </span>--git<span class="w"> </span>https://github.com/rust-lang/measureme<span class="w"> </span>summarize<span class="w"> </span>crox<span class="w"> </span>flamegraph
+
+cargo<span class="w"> </span>+nightly<span class="w"> </span>rustc<span class="w"> </span>-p<span class="w"> </span>app-core<span class="w"> </span>--<span class="w"> </span>-Zself-profile<span class="o">=</span>./profiles
+summarize<span class="w"> </span>summarize<span class="w"> </span>profiles/app_core-*.mm_profdata<span class="w"> </span><span class="p">|</span><span class="w"> </span>head<span class="w"> </span>-30<span class="w">   </span><span class="c1"># table of slowest queries</span>
+crox<span class="w"> </span>profiles/app_core-*.mm_profdata<span class="w">        </span><span class="c1"># Chrome trace: open in Perfetto or chrome://tracing</span>
+flamegraph<span class="w"> </span>profiles/app_core-*.mm_profdata<span class="w">  </span><span class="c1"># SVG flamegraph</span>
+</code></pre></div>
+
+<p>In the <code>summarize</code> table, <code>typeck</code>, <code>mir_borrowck</code> and <code>evaluate_obligation</code> dominate in crates with heavy generics or trait bounds. <code>expand_crate</code> dominates when macros are heavy. <code>LLVM_*</code> and <code>codegen_module_*</code> dominate in codegen-bound crates. <code>summarize diff a b</code> compares two profiles before and after a change.</p>
+<p><strong>When to skip:</strong> if the crate's bar is mostly codegen, <code>cargo llvm-lines</code> (item 6) gives a more direct answer.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://rustc-dev-guide.rust-lang.org/profiling.html" target="_blank" rel="noopener">rustc dev guide: profiling</a></li><li><a href="https://github.com/rust-lang/measureme" target="_blank" rel="noopener">measureme</a></li></ul></div></article><article class="q" id="t6" data-kind="measure" data-avail="crate"><header class="q-head"><span class="q-num"><a href="#t6" aria-label="Link to item 6">06</a></span><h3>Generic bloat: <code>cargo llvm-lines</code></h3><span class="tags"><span class="tag tag-kind">Measure</span><span class="tag tag-crate" title="Third-party tool you install">Crate</span></span></header><div class="short"><p class="short-label">Use it when</p><p>codegen dominates a crate's bar, or a crate feels slow for its size. It shows which generic functions get copied (monomorphized) most and how much LLVM IR they produce.</p></div><div class="details"><div class="hl"><pre><span></span><code>cargo<span class="w"> </span>install<span class="w"> </span>cargo-llvm-lines
+cargo<span class="w"> </span>llvm-lines<span class="w"> </span><span class="p">|</span><span class="w"> </span>head<span class="w"> </span>-20<span class="w">                 </span><span class="c1"># root crate</span>
+cargo<span class="w"> </span>llvm-lines<span class="w"> </span>-p<span class="w"> </span>app-core<span class="w"> </span><span class="p">|</span><span class="w"> </span>head<span class="w"> </span>-20<span class="w">     </span><span class="c1"># one workspace member</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>  Lines                 Copies              Function name
+  -----                 ------              -------------
+  48210                 1385                (TOTAL)
+   6120 (12.7%, 12.7%)    98 (7.1%,  7.1%)  core::result::Result&lt;T,E&gt;::map_err
+   4874 (10.1%, 22.8%)    31 (2.2%,  9.3%)  app_core::store::Store&lt;B&gt;::query
+   ...
+</code></pre></div>
+
+<p>Each generic function appears once per concrete type it is used with. A function of yours near the top with many copies is a candidate for the outlining trick in item 21. The tool measures IR volume, not time, but IR volume tracks codegen time closely.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://github.com/dtolnay/cargo-llvm-lines" target="_blank" rel="noopener">cargo-llvm-lines</a></li></ul></div></article><article class="q" id="t7" data-kind="measure" data-avail="nightly"><header class="q-head"><span class="q-num"><a href="#t7" aria-label="Link to item 7">07</a></span><h3>What do macros cost? <code>-Zmacro-stats</code> and <code>cargo expand</code></h3><span class="tags"><span class="tag tag-kind">Measure</span><span class="tag tag-nightly" title="Needs a nightly toolchain or -Z flag">Nightly</span></span></header><div class="short"><p class="short-label">Use it when</p><p>a crate is frontend-heavy and uses many derives or attribute macros (<code>serde</code>, <code>clap</code>, <code>sqlx</code>, <code>utoipa</code>, Bevy's <code>Reflect</code>). It shows how much code each macro expands to.</p></div><div class="details"><div class="hl"><pre><span></span><code>cargo<span class="w"> </span>+nightly<span class="w"> </span>rustc<span class="w"> </span>-p<span class="w"> </span>app-core<span class="w"> </span>--<span class="w"> </span>-Zmacro-stats
+<span class="c1"># macro-stats  MACRO EXPANSION STATS: app_core</span>
+<span class="c1"># macro-stats  Macro Name                 Uses     Lines  Avg Lines    Bytes  Avg Bytes</span>
+<span class="c1"># macro-stats  ::serde::Serialize          120    14,880      124.0  612,330    5,102.8</span>
+<span class="c1"># ...</span>
+</code></pre></div>
+
+<p>The flag is permanently unstable. It was added in 2025, and the first run on Bevy showed <code>#[derive(Reflect)]</code> roughly quadrupling one crate's code. Once a macro stands out, <code>cargo expand</code> shows its output:</p>
+<div class="hl"><pre><span></span><code>cargo<span class="w"> </span>install<span class="w"> </span>cargo-expand
+cargo<span class="w"> </span>expand<span class="w"> </span>-p<span class="w"> </span>app-core<span class="w"> </span>model::User
+</code></pre></div>
+
+<p>Fixes: derive only where needed, gate optional derives behind a feature (<code>#[cfg_attr(feature = "serde", derive(Serialize))]</code>), and prefer lighter macro crates when one exists.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://doc.rust-lang.org/nightly/unstable-book/compiler-flags/macro-stats.html" target="_blank" rel="noopener">Unstable book: macro-stats</a></li><li><a href="https://nnethercote.github.io/2025/06/26/how-much-code-does-that-proc-macro-generate.html" target="_blank" rel="noopener">How much code does that proc macro generate?</a></li><li><a href="https://github.com/dtolnay/cargo-expand" target="_blank" rel="noopener">cargo-expand</a></li></ul></div></article><article class="q" id="t8" data-kind="measure" data-avail="stable"><header class="q-head"><span class="q-num"><a href="#t8" aria-label="Link to item 8">08</a></span><h3>Duplicates and features: <code>cargo tree</code> (and <code>cargo deny</code>)</h3><span class="tags"><span class="tag tag-kind">Measure</span><span class="tag tag-stable" title="Ships with the stable toolchain">Stable</span></span></header><div class="short"><p class="short-label">Use it when</p><p>the timings table shows the same crate twice, or a heavy crate is built with features you did not ask for. Every duplicate version is a second full compile.</p></div><div class="details"><div class="hl"><pre><span></span><code>cargo<span class="w"> </span>tree<span class="w"> </span>-d<span class="w">                       </span><span class="c1"># crates present in more than one version, and who pulls each in</span>
+cargo<span class="w"> </span>tree<span class="w"> </span>-i<span class="w"> </span>syn@1.0.109<span class="w">           </span><span class="c1"># why is this exact version in the graph?</span>
+cargo<span class="w"> </span>tree<span class="w"> </span>-e<span class="w"> </span>features<span class="w"> </span>-i<span class="w"> </span>tokio<span class="w">     </span><span class="c1"># which dependency turns on which tokio feature</span>
+cargo<span class="w"> </span>tree<span class="w"> </span>-e<span class="w"> </span>no-dev<span class="w"> </span>--edges<span class="w"> </span>normal<span class="w"> </span><span class="c1"># what ships, without dev and build deps</span>
+</code></pre></div>
+
+<p>Fixes: update the dependency that holds the old version, choose dependencies that share versions, and set <code>default-features = false</code> on heavy crates and list only what you use. To keep it from regressing, make it a CI check with <code>cargo-deny</code>:</p>
+<div class="hl"><pre><span></span><code><span class="c1"># deny.toml</span>
+<span class="k">[bans]</span>
+<span class="n">multiple-versions</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"warn"</span><span class="w">   </span><span class="c1"># or "deny", with skip = [...] for duplicates you can't avoid yet</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>cargo<span class="w"> </span>install<span class="w"> </span>cargo-deny<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>cargo<span class="w"> </span>deny<span class="w"> </span>check<span class="w"> </span>bans
+</code></pre></div><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://doc.rust-lang.org/cargo/commands/cargo-tree.html" target="_blank" rel="noopener">Cargo Book: cargo tree</a></li><li><a href="https://embarkstudios.github.io/cargo-deny/checks/bans/index.html" target="_blank" rel="noopener">cargo-deny bans</a></li></ul></div></article><article class="q" id="t9" data-kind="measure" data-avail="crate"><header class="q-head"><span class="q-num"><a href="#t9" aria-label="Link to item 9">09</a></span><h3>Unused dependencies: <code>cargo shear</code>, <code>cargo machete</code>, <code>cargo udeps</code></h3><span class="tags"><span class="tag tag-kind">Measure</span><span class="tag tag-crate" title="Third-party tool you install">Crate</span></span></header><div class="short"><p class="short-label">Use it when</p><p>cleaning up a workspace that has grown, and as a cheap CI check. A dependency you no longer use is still compiled.</p></div><div class="details"><p>Since Cargo 1.100 the <code>cargo::unused_dependencies</code> lint is stable and on by default, so plain <code>cargo build</code> already warns about many of them. The tools below catch more cases and can fix them:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>How it decides</th>
+<th>Speed</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cargo shear</code></td>
+<td>Parses your source with rust-analyzer's parser</td>
+<td>Fast, no build</td>
+<td>Most active; checks <code>[workspace.dependencies]</code> too; <code>--fix</code>; <code>--expand</code> (nightly) catches uses inside macros</td>
+</tr>
+<tr>
+<td><code>cargo machete</code></td>
+<td>Regex search of your source</td>
+<td>Fastest</td>
+<td>Some false positives; <code>--fix</code>; ignore list under <code>[package.metadata.cargo-machete]</code></td>
+</tr>
+<tr>
+<td><code>cargo +nightly udeps</code></td>
+<td>Compiles and asks the compiler what was used</td>
+<td>Slow, nightly</td>
+<td>Most precise; misses deps used only in doctests</td>
+</tr>
+</tbody>
+</table></div>
+<div class="hl"><pre><span></span><code>cargo<span class="w"> </span>install<span class="w"> </span>cargo-shear<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>cargo<span class="w"> </span>shear<span class="w">          </span><span class="c1"># CI: cargo shear --deny-warnings</span>
+cargo<span class="w"> </span>install<span class="w"> </span>cargo-machete<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>cargo<span class="w"> </span>machete
+cargo<span class="w"> </span>+nightly<span class="w"> </span>udeps<span class="w"> </span>--all-targets<span class="w">                </span><span class="c1"># occasional deep check</span>
+</code></pre></div>
+
+<p><strong>When to skip:</strong> these find unused crates, not unused features. For features, read <code>cargo tree -e features</code> (item 8).</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://github.com/Boshen/cargo-shear" target="_blank" rel="noopener">cargo-shear</a></li><li><a href="https://github.com/bnjbvr/cargo-machete" target="_blank" rel="noopener">cargo-machete</a></li><li><a href="https://github.com/est31/cargo-udeps" target="_blank" rel="noopener">cargo-udeps</a></li></ul></div></article></section><section class="sec" id="sec3"><div class="sec-head"><span class="sn">03</span><h2>Speed up: toolchain and profiles</h2></div><article class="q" id="t10" data-kind="speed-up" data-avail="crate"><header class="q-head"><span class="q-num"><a href="#t10" aria-label="Link to item 10">10</a></span><h3><code>cargo wizard</code>: apply a fast-compile profile interactively</h3><span class="tags"><span class="tag tag-kind">Speed up</span><span class="tag tag-crate" title="Third-party tool you install">Crate</span></span></header><div class="short"><p class="short-label">Use it when</p><p>you want to try the usual profile and linker settings without writing the TOML by hand, or to learn which knobs exist. It edits <code>Cargo.toml</code> and <code>.cargo/config.toml</code> and shows you the diff.</p></div><div class="details"><div class="hl"><pre><span></span><code>cargo<span class="w"> </span>install<span class="w"> </span>cargo-wizard
+cargo<span class="w"> </span>wizard<span class="w">                              </span><span class="c1"># interactive</span>
+cargo<span class="w"> </span>wizard<span class="w"> </span>apply<span class="w"> </span>fast-compile<span class="w"> </span>dev<span class="w">       </span><span class="c1"># apply the fast-compile template to the dev profile</span>
+cargo<span class="w"> </span>+nightly<span class="w"> </span>wizard<span class="w">                     </span><span class="c1"># also offers Cranelift and the parallel frontend</span>
+</code></pre></div>
+
+<p>The fast-compile template turns debug info off and switches to a faster linker. Commit the result only after you have measured it with item 1: the templates are opinionated, and turning debug info off breaks stepping in a debugger.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://github.com/Kobzol/cargo-wizard" target="_blank" rel="noopener">cargo-wizard</a></li></ul></div></article><article class="q" id="t11" data-kind="speed-up" data-avail="stable"><header class="q-head"><span class="q-num"><a href="#t11" aria-label="Link to item 11">11</a></span><h3>Profile settings: debug info, dependency optimisation, build scripts, LTO</h3><span class="tags"><span class="tag tag-kind">Speed up</span><span class="tag tag-stable" title="Ships with the stable toolchain">Stable</span></span></header><div class="short"><p class="short-label">Use it when</p><p>always worth reviewing once per project. These are plain <code>Cargo.toml</code> settings that work on stable and apply to everyone who builds the repo.</p></div><div class="details"><div class="hl"><pre><span></span><code><span class="c1"># Cargo.toml (workspace root)</span>
+
+<span class="k">[profile.dev]</span>
+<span class="c1"># Full debug info is the default and is expensive to generate and link.</span>
+<span class="c1"># Line tables keep file:line in backtraces and panics; 0 removes debug info entirely.</span>
+<span class="n">debug</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"line-tables-only"</span>
+
+<span class="k">[profile.dev.package.</span><span class="s2">"*"</span><span class="k">]</span>
+<span class="c1"># Optimise dependencies once; they are cached and rarely rebuilt.</span>
+<span class="c1"># Your own crates stay at opt-level 0 and rebuild fast, but the program runs much faster.</span>
+<span class="n">opt-level</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">2</span>
+
+<span class="k">[profile.dev.build-override]</span>
+<span class="c1"># Build scripts and proc macros. Optimising them makes heavy macros run faster</span>
+<span class="c1"># on every rebuild of the crates that use them, at the cost of compiling them slower once.</span>
+<span class="n">opt-level</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">3</span>
+
+<span class="k">[profile.release]</span>
+<span class="c1"># Keep release reasonable for local use ...</span>
+<span class="n">codegen-units</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">16</span>
+<span class="n">lto</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span>
+
+<span class="k">[profile.dist]</span>
+<span class="c1"># ... and put the slow, maximum-performance settings in a separate profile for shipping.</span>
+<span class="n">inherits</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"release"</span>
+<span class="n">codegen-units</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span>
+<span class="n">lto</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"fat"</span>
+</code></pre></div>
+
+<p>What each setting costs and buys:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Effect on build time</th>
+<th>Trade-off</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>debug = "line-tables-only"</code> or <code>0</code> in dev</td>
+<td>Less to generate and much less to link</td>
+<td>The 2025 survey measured 2–30% fewer cycles; with <code>0</code> you lose variables in a debugger</td>
+</tr>
+<tr>
+<td><code>[profile.dev.package."*"] opt-level</code></td>
+<td>Slower first build of deps, then free</td>
+<td>Program runs faster in dev; your crates are unaffected</td>
+</tr>
+<tr>
+<td><code>[profile.dev.build-override] opt-level</code></td>
+<td>Slower first build of macros and build scripts</td>
+<td>Faster macro expansion on every rebuild</td>
+</tr>
+<tr>
+<td><code>codegen-units = 1</code>, <code>lto = "fat"</code></td>
+<td>Much slower release builds</td>
+<td>A few percent faster binary; keep them in a <code>dist</code> profile</td>
+</tr>
+<tr>
+<td><code>incremental = true</code></td>
+<td>Faster rebuilds of your crates</td>
+<td>Default in dev. Cargo now turns it off when it detects CI, where it only costs time and disk</td>
+</tr>
+<tr>
+<td><code>split-debuginfo = "unpacked"</code></td>
+<td>Faster linking with debug info</td>
+<td>Default on macOS already; try it on Linux</td>
+</tr>
+</tbody>
+</table></div>
+<p>Cargo 1.99 added a built-in <code>debug</code> profile, the same as <code>dev</code> for now. It prepares a later change that slims <code>dev</code>'s debug info default, with <code>--profile debug</code> for when you need a debugger.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://doc.rust-lang.org/cargo/reference/profiles.html" target="_blank" rel="noopener">Cargo Book: profiles</a></li><li><a href="https://doc.rust-lang.org/cargo/guide/build-performance.html" target="_blank" rel="noopener">Cargo Book: Optimizing build performance</a></li></ul></div></article><article class="q" id="t12" data-kind="speed-up" data-avail="stable"><header class="q-head"><span class="q-num"><a href="#t12" aria-label="Link to item 12">12</a></span><h3>A faster linker: lld (default on x86_64 Linux), mold, wild</h3><span class="tags"><span class="tag tag-kind">Speed up</span><span class="tag tag-stable" title="Ships with the stable toolchain">Stable</span></span></header><div class="short"><p class="short-label">Use it when</p><p>linking dominates the incremental rebuild (the final bar in <code>--timings</code>), or you build many test binaries. Large binaries with full debug info gain the most.</p></div><div class="details"><p>On <code>x86_64-unknown-linux-gnu</code>, Rust has linked with its bundled <code>rust-lld</code> by default since <strong>1.90</strong> (September 2025). If that is your platform, you already have a fast linker. Opt out with <code>-C linker-features=-lld</code> only if something breaks.</p>
+<p>Faster options, per platform:</p>
+<div class="hl"><pre><span></span><code><span class="c1"># .cargo/config.toml</span>
+
+<span class="c1"># Linux: mold (install it with your package manager). Usually faster than lld on big binaries.</span>
+<span class="k">[target.x86_64-unknown-linux-gnu]</span>
+<span class="n">linker</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"clang"</span>
+<span class="n">rustflags</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"-C"</span><span class="p">,</span><span class="w"> </span><span class="s2">"link-arg=-fuse-ld=mold"</span><span class="p">]</span>
+
+<span class="c1"># Linux: wild, a newer linker written in Rust (cargo install wild-linker). Linux-first; the</span>
+<span class="c1"># Rust 2026 roadmap plans incremental linking with it.</span>
+<span class="c1"># rustflags = ["-C", "link-arg=-fuse-ld=wild"]</span>
+
+<span class="c1"># Windows (MSVC): the lld that ships with Rust</span>
+<span class="k">[target.x86_64-pc-windows-msvc]</span>
+<span class="n">linker</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"rust-lld.exe"</span>
+</code></pre></div>
+
+<p>On macOS, Apple's current linker (ld-prime, Xcode 15 and later) is already fast; lld rarely gains much. Measure with item 1 and keep the change only if the link step got shorter.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://blog.rust-lang.org/2025/09/01/rust-lld-on-1.90.0-stable/" target="_blank" rel="noopener">Rust blog: lld default on 1.90</a></li><li><a href="https://github.com/rui314/mold" target="_blank" rel="noopener">mold</a></li><li><a href="https://github.com/davidlattimore/wild" target="_blank" rel="noopener">wild</a></li></ul></div></article><article class="q" id="t13" data-kind="speed-up" data-avail="nightly"><header class="q-head"><span class="q-num"><a href="#t13" aria-label="Link to item 13">13</a></span><h3>Huge, mostly unused dependencies: <code>hint-mostly-unused</code></h3><span class="tags"><span class="tag tag-kind">Speed up</span><span class="tag tag-nightly" title="Needs a nightly toolchain or -Z flag">Nightly</span></span></header><div class="short"><p class="short-label">Use it when</p><p>a big API crate where you call a small part dominates your clean build: <code>windows</code>, AWS SDK service crates, Google Cloud client crates, generated API bindings.</p></div><div class="details"><p>The hint tells rustc to defer code generation for that crate's items until something uses them, so the unused bulk is never compiled to machine code. It can slow builds of crates that do use most of their API, so apply it per dependency, not globally (Cargo lints a global setting).</p>
+<div class="hl"><pre><span></span><code><span class="c1"># Cargo.toml   (build with: cargo +nightly -Zprofile-hint-mostly-unused build)</span>
+<span class="k">[profile.dev.package.aws-sdk-ec2]</span>
+<span class="n">hint-mostly-unused</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+</code></pre></div>
+
+<p>A crate can also declare <code>[hints] mostly-unused = true</code> in its own manifest, so its users get it automatically.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://doc.rust-lang.org/nightly/unstable-book/compiler-flags/hint-mostly-unused.html" target="_blank" rel="noopener">Unstable book: hint-mostly-unused</a></li></ul></div></article><article class="q" id="t14" data-kind="speed-up" data-avail="nightly"><header class="q-head"><span class="q-num"><a href="#t14" aria-label="Link to item 14">14</a></span><h3>Cranelift codegen backend for dev builds</h3><span class="tags"><span class="tag tag-kind">Speed up</span><span class="tag tag-nightly" title="Needs a nightly toolchain or -Z flag">Nightly</span></span></header><div class="short"><p class="short-label">Use it when</p><p>codegen of your own crates dominates the incremental rebuild in debug builds. Cranelift generates code faster than LLVM; the code it produces runs slower.</p></div><div class="details"><div class="hl"><pre><span></span><code>rustup<span class="w"> </span>component<span class="w"> </span>add<span class="w"> </span>rustc-codegen-cranelift-preview<span class="w"> </span>--toolchain<span class="w"> </span>nightly
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code><span class="c1"># .cargo/config.toml</span>
+<span class="k">[unstable]</span>
+<span class="n">codegen-backend</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+
+<span class="k">[profile.dev]</span>
+<span class="n">codegen-backend</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"cranelift"</span>
+</code></pre></div>
+
+<p>Or for one run: <code>CARGO_PROFILE_DEV_CODEGEN_BACKEND=cranelift cargo +nightly build -Zcodegen-backend</code>.</p>
+<p>The rustup component exists for Linux and macOS on x86_64 and aarch64, and for Windows on x86_64. SIMD through <code>std::arch</code> is only partly supported, and unwinding is experimental (panic=abort is the default on macOS and Windows), so some test suites fail under it. You can set the backend per package with <code>[profile.dev.package.&lt;name&gt;]</code> to keep a crate that needs SIMD on LLVM.</p>
+<p><strong>When to skip:</strong> release builds, frontend-bound crates (Cranelift replaces only codegen), and CI that must match production behaviour.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://github.com/rust-lang/rustc_codegen_cranelift" target="_blank" rel="noopener">rustc_codegen_cranelift</a></li><li><a href="https://doc.rust-lang.org/cargo/reference/unstable.html#codegen-backend" target="_blank" rel="noopener">Cargo Book: unstable codegen-backend</a></li></ul></div></article><article class="q" id="t15" data-kind="speed-up" data-avail="nightly"><header class="q-head"><span class="q-num"><a href="#t15" aria-label="Link to item 15">15</a></span><h3>Parallel frontend: type-check one crate on several threads</h3><span class="tags"><span class="tag tag-kind">Speed up</span><span class="tag tag-nightly" title="Needs a nightly toolchain or -Z flag">Nightly</span></span></header><div class="short"><p class="short-label">Use it when</p><p>one big crate's frontend sits on the critical path, and <code>cargo check</code> or the editor feels slow. It helps most for large single crates, where Cargo cannot parallelise.</p></div><div class="details"><p>Since <code>nightly-2026-11-14</code> the parallel frontend is <strong>on by default on nightly</strong>, with 2 threads. Stable still uses one thread. Set the thread count explicitly:</p>
+<div class="hl"><pre><span></span><code><span class="c1"># .cargo/config.toml (nightly)</span>
+<span class="k">[build]</span>
+<span class="n">rustflags</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"-Zunstable-options"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--jobs-frontend=8"</span><span class="p">]</span>
+</code></pre></div>
+
+<p>The older spelling <code>-Zthreads=8</code> appears in many blog posts; <code>--jobs-frontend</code> replaces it. The Rust blog reports about 2x faster end-to-end <code>cargo check</code> at 8 threads on its benchmarks. It scales poorly beyond about 8 threads and uses more memory. Diagnostic order can vary between runs.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://blog.rust-lang.org/2026/11/16/enabling-parallel-frontend-on-nightly/" target="_blank" rel="noopener">Rust blog: enabling the parallel frontend on nightly</a></li><li><a href="https://doc.rust-lang.org/nightly/unstable-book/compiler-flags/threads.html" target="_blank" rel="noopener">Unstable book: threads</a></li></ul></div></article></section><section class="sec" id="sec4"><div class="sec-head"><span class="sn">04</span><h2>Speed up: dependencies and caching</h2></div><article class="q" id="t16" data-kind="speed-up" data-avail="crate"><header class="q-head"><span class="q-num"><a href="#t16" aria-label="Link to item 16">16</a></span><h3>Unify features across the workspace: <code>cargo hakari</code> or <code>feature-unification</code></h3><span class="tags"><span class="tag tag-kind">Speed up</span><span class="tag tag-crate" title="Third-party tool you install">Crate</span></span></header><div class="short"><p class="short-label">Use it when</p><p>in a workspace with many members, <code>cargo build -p a</code>, <code>cargo build -p b</code> and <code>cargo test</code> each rebuild the same dependencies, because each one turns on a different set of their features. Item 4 shows <code>the list of features changed</code>.</p></div><div class="details"><p>Cargo resolves features per build command, not per workspace. If <code>a</code> uses <code>tokio</code> with <code>["rt"]</code> and <code>b</code> with <code>["rt", "net"]</code>, building <code>a</code> alone and the workspace together produce two different <code>tokio</code> builds, plus everything above them.</p>
+<p><strong>On stable: <code>cargo-hakari</code>.</strong> It generates a <code>workspace-hack</code> crate that depends on every shared dependency with the union of features, and makes every member depend on it. Every build then sees the same feature set.</p>
+<div class="hl"><pre><span></span><code>cargo<span class="w"> </span>binstall<span class="w"> </span>cargo-hakari<span class="w">            </span><span class="c1"># or cargo install cargo-hakari</span>
+cargo<span class="w"> </span>hakari<span class="w"> </span>init<span class="w"> </span>my-workspace-hack<span class="w">    </span><span class="c1"># create the crate</span>
+cargo<span class="w"> </span>hakari<span class="w"> </span>generate<span class="w">                  </span><span class="c1"># fill in the unified dependencies</span>
+cargo<span class="w"> </span>hakari<span class="w"> </span>manage-deps<span class="w">               </span><span class="c1"># add it to every member</span>
+<span class="c1"># CI: fail if someone forgot to regenerate</span>
+cargo<span class="w"> </span>hakari<span class="w"> </span>generate<span class="w"> </span>--diff<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>cargo<span class="w"> </span>hakari<span class="w"> </span>manage-deps<span class="w"> </span>--dry-run
+</code></pre></div>
+
+<p><strong>On nightly: Cargo does it natively.</strong> RFC 3692 adds <code>feature-unification = "workspace"</code>, still unstable in Cargo 1.100. Without <code>-Zfeature-unification</code>, stable Cargo ignores the key and only warns.</p>
+<div class="hl"><pre><span></span><code><span class="c1"># .cargo/config.toml (cargo +nightly -Zfeature-unification build)</span>
+<span class="k">[resolver]</span>
+<span class="n">feature-unification</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"workspace"</span><span class="w">   </span><span class="c1"># "selected" is the default; "package" also exists</span>
+</code></pre></div>
+
+<p><strong>When to skip:</strong> small workspaces, or teams that always build the whole workspace: features are already unified then. Once the setting stabilises, prefer it over hakari.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://docs.rs/cargo-hakari" target="_blank" rel="noopener">cargo-hakari</a></li><li><a href="https://doc.rust-lang.org/cargo/reference/unstable.html#feature-unification" target="_blank" rel="noopener">Cargo Book: feature-unification</a></li></ul></div></article><article class="q" id="t17" data-kind="speed-up" data-avail="crate"><header class="q-head"><span class="q-num"><a href="#t17" aria-label="Link to item 17">17</a></span><h3>Shared compiler cache: <code>sccache</code></h3><span class="tags"><span class="tag tag-kind">Speed up</span><span class="tag tag-crate" title="Third-party tool you install">Crate</span></span></header><div class="short"><p class="short-label">Use it when</p><p>clean builds repeat the same dependency compiles: CI runners, several checkouts or worktrees, a team that could share a remote cache. It does little for the edit-rebuild loop.</p></div><div class="details"><p><code>sccache</code> wraps <code>rustc</code> and caches each crate's output by a hash of its inputs, on local disk or a remote backend: S3 or R2, GCS, Azure, Redis, memcached, WebDAV, or the GitHub Actions cache.</p>
+<div class="hl"><pre><span></span><code>cargo<span class="w"> </span>install<span class="w"> </span>sccache<span class="w"> </span>--locked
+<span class="nb">export</span><span class="w"> </span><span class="nv">RUSTC_WRAPPER</span><span class="o">=</span>sccache<span class="w">       </span><span class="c1"># or in .cargo/config.toml: [build] rustc-wrapper = "sccache"</span>
+sccache<span class="w"> </span>--show-stats<span class="w">               </span><span class="c1"># check the hit rate after a build</span>
+</code></pre></div>
+
+<p>What it cannot cache: crates that call the linker (<code>bin</code>, <code>dylib</code>, <code>cdylib</code>, <code>proc-macro</code>), and incremental builds (set <code>CARGO_INCREMENTAL=0</code> in CI). Hits depend on absolute paths, so builds in different directories miss unless you set <code>SCCACHE_BASEDIRS</code>. Proc macros that read files or environment variables can produce stale hits.</p>
+<p><strong>Alternatives:</strong> <code>kache</code> (newer; also caches binaries, stores identical outputs once across worktrees, has a GitHub Action). Bazel <code>rules_rust</code> or Buck2 give hermetic remote caching and remote execution, worth it only in a polyglot monorepo.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://github.com/mozilla/sccache" target="_blank" rel="noopener">sccache</a></li></ul></div></article><article class="q" id="t18" data-kind="speed-up" data-avail="crate"><header class="q-head"><span class="q-num"><a href="#t18" aria-label="Link to item 18">18</a></span><h3>CI caching: <code>Swatinem/rust-cache</code></h3><span class="tags"><span class="tag tag-kind">Speed up</span><span class="tag tag-crate" title="Third-party tool you install">Crate</span></span></header><div class="short"><p class="short-label">Use it when</p><p>you build on GitHub Actions. In the 2025 survey, about a quarter of CI users called CI speed a big blocker, and a third of those used no caching at all.</p></div><div class="details"><div class="hl"><pre><span></span><code><span class="c1"># .github/workflows/ci.yml</span>
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">dtolnay/rust-toolchain@stable</span>
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Swatinem/rust-cache@v2</span>
+<span class="w">  </span><span class="nt">with</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">save-if</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${{ github.ref == 'refs/heads/main' }}</span><span class="w">   </span><span class="c1"># PRs read the cache, only main writes it</span>
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cargo test --locked</span>
+</code></pre></div>
+
+<p>It caches <code>~/.cargo</code> and the dependency artifacts in <code>target/</code>, and leaves out your workspace crates, which change every run anyway. It sets <code>CARGO_INCREMENTAL=0</code>. The GitHub cache limit is 10 GB per repository, so share one key across jobs that build the same thing (<code>shared-key</code>) and avoid one cache per matrix entry if they overlap.</p>
+<p>Also in CI: install tools as prebuilt binaries (<code>taiki-e/install-action</code> or <code>cargo binstall</code>) instead of <code>cargo install</code>, and build test binaries once and run them in parallel jobs with <code>cargo nextest archive</code>.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://github.com/Swatinem/rust-cache" target="_blank" rel="noopener">Swatinem/rust-cache</a></li><li><a href="https://nexte.st/docs/ci-features/archiving/" target="_blank" rel="noopener">nextest: archiving</a></li></ul></div></article><article class="q" id="t19" data-kind="speed-up" data-avail="crate"><header class="q-head"><span class="q-num"><a href="#t19" aria-label="Link to item 19">19</a></span><h3>Docker layer caching: <code>cargo-chef</code></h3><span class="tags"><span class="tag tag-kind">Speed up</span><span class="tag tag-crate" title="Third-party tool you install">Crate</span></span></header><div class="short"><p class="short-label">Use it when</p><p>you build Rust inside a Dockerfile. Without it, any change to your source invalidates the layer that compiled your dependencies.</p></div><div class="details"><div class="hl"><pre><span></span><code><span class="k">FROM</span><span class="w"> </span><span class="s">rust:1.100</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">chef</span>
+<span class="k">RUN</span><span class="w"> </span>cargo<span class="w"> </span>install<span class="w"> </span>cargo-chef<span class="w"> </span>--locked
+<span class="k">WORKDIR</span><span class="w"> </span><span class="s">/app</span>
+
+<span class="k">FROM</span><span class="w"> </span><span class="s">chef</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">planner</span>
+<span class="k">COPY</span><span class="w"> </span>.<span class="w"> </span>.
+<span class="k">RUN</span><span class="w"> </span>cargo<span class="w"> </span>chef<span class="w"> </span>prepare<span class="w"> </span>--recipe-path<span class="w"> </span>recipe.json
+
+<span class="k">FROM</span><span class="w"> </span><span class="s">chef</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">builder</span>
+<span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>planner<span class="w"> </span>/app/recipe.json<span class="w"> </span>recipe.json
+<span class="k">RUN</span><span class="w"> </span>cargo<span class="w"> </span>chef<span class="w"> </span>cook<span class="w"> </span>--release<span class="w"> </span>--recipe-path<span class="w"> </span>recipe.json<span class="w">   </span>#<span class="w"> </span>cached<span class="w"> </span><span class="k">until</span><span class="w"> </span>dependencies<span class="w"> </span>change
+<span class="k">COPY</span><span class="w"> </span>.<span class="w"> </span>.
+<span class="k">RUN</span><span class="w"> </span>cargo<span class="w"> </span>build<span class="w"> </span>--release<span class="w"> </span>--locked
+</code></pre></div>
+
+<p>The <code>cook</code> step depends only on <code>recipe.json</code>, a skeleton of your manifests, so Docker reuses the dependency layer until <code>Cargo.toml</code> or <code>Cargo.lock</code> change. With BuildKit, <code>RUN --mount=type=cache,target=/app/target</code> is the alternative. It is simpler, but the cache lives on the build host instead of in the image layers.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://github.com/LukeMathWalker/cargo-chef" target="_blank" rel="noopener">cargo-chef</a></li></ul></div></article></section><section class="sec" id="sec5"><div class="sec-head"><span class="sn">05</span><h2>Speed up: code and workspace shape</h2></div><article class="q" id="t20" data-kind="speed-up" data-avail="stable"><header class="q-head"><span class="q-num"><a href="#t20" aria-label="Link to item 20">20</a></span><h3>Split big crates, and shorten the chain between them</h3><span class="tags"><span class="tag tag-kind">Speed up</span><span class="tag tag-stable" title="Ships with the stable toolchain">Stable</span></span></header><div class="short"><p class="short-label">Use it when</p><p><code>--timings</code> shows one of your crates with a long bar and idle cores around it, or an incremental rebuild recompiles a large crate for a one-line change.</p></div><div class="details"><p>The crate is the unit of parallelism and of incremental reuse at the Cargo level. A 100,000-line crate type-checks on one thread (two on nightly) and is recompiled as a whole when any file changes. Splitting it gives Cargo several units to run at once, and a change rebuilds only the crate it touches plus its dependents.</p>
+<p>How to split so that it actually helps:</p>
+<ul>
+<li><strong>Split along the dependency graph, not by file count.</strong> Put rarely changing code (types, protocol definitions, generated code) at the bottom; put frequently edited code (handlers, business logic) at the top, where fewer crates depend on it.</li>
+<li><strong>Make the graph wide, not deep.</strong> Five crates that each depend only on <code>core-types</code> build in parallel. A chain <code>a → b → c → d → e</code> builds one after the other, as in the timings chart above.</li>
+<li><strong>Keep heavy dependencies out of the base crates.</strong> If <code>core-types</code> pulls in <code>sqlx</code> and <code>serde</code>, everything waits for them.</li>
+<li><strong>Integration tests:</strong> each file in <code>tests/</code> is its own binary and its own link. Put them in one <code>tests/it/main.rs</code> with modules for one link instead of dozens.</li>
+</ul>
+<p><strong>When to skip:</strong> small crates. Each extra crate adds a little fixed cost, and splits that cut through tightly coupled code add more <code>pub</code> API than they save.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://matklad.github.io/2021/09/04/fast-rust-builds.html" target="_blank" rel="noopener">matklad: Fast Rust builds</a></li><li><a href="https://matklad.github.io/2021/02/27/delete-cargo-integration-tests.html" target="_blank" rel="noopener">matklad: Delete cargo integration tests</a></li></ul></div></article><article class="q" id="t21" data-kind="speed-up" data-avail="stable"><header class="q-head"><span class="q-num"><a href="#t21" aria-label="Link to item 21">21</a></span><h3>Limit monomorphization: outline generic code</h3><span class="tags"><span class="tag tag-kind">Speed up</span><span class="tag tag-stable" title="Ships with the stable toolchain">Stable</span></span></header><div class="short"><p class="short-label">Use it when</p><p><code>cargo llvm-lines</code> (item 6) shows one of your generic functions with many copies, or a library is slow to build for all its users.</p></div><div class="details"><p>A generic function is compiled again for every concrete type it is called with. Move the type-independent part into a non-generic inner function so only a thin wrapper is copied:</p>
+<div class="hl"><pre><span></span><code><span class="c1">// Before: the whole body is compiled once per P (String, &amp;str, PathBuf, &amp;Path, ...)</span>
+<span class="k">pub</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">load</span><span class="o">&lt;</span><span class="n">P</span><span class="p">:</span><span class="w"> </span><span class="nb">AsRef</span><span class="o">&lt;</span><span class="n">Path</span><span class="o">&gt;&gt;</span><span class="p">(</span><span class="n">path</span><span class="p">:</span><span class="w"> </span><span class="nc">P</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nc">io</span><span class="p">::</span><span class="nb">Result</span><span class="o">&lt;</span><span class="n">Config</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">text</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">fs</span><span class="p">::</span><span class="n">read_to_string</span><span class="p">(</span><span class="n">path</span><span class="p">.</span><span class="n">as_ref</span><span class="p">())</span><span class="o">?</span><span class="p">;</span>
+<span class="w">    </span><span class="c1">// ... 80 lines of parsing ...</span>
+<span class="p">}</span>
+
+<span class="c1">// After: only the one-line wrapper is duplicated</span>
+<span class="k">pub</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">load</span><span class="o">&lt;</span><span class="n">P</span><span class="p">:</span><span class="w"> </span><span class="nb">AsRef</span><span class="o">&lt;</span><span class="n">Path</span><span class="o">&gt;&gt;</span><span class="p">(</span><span class="n">path</span><span class="p">:</span><span class="w"> </span><span class="nc">P</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nc">io</span><span class="p">::</span><span class="nb">Result</span><span class="o">&lt;</span><span class="n">Config</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">fn</span><span class="w"> </span><span class="nf">inner</span><span class="p">(</span><span class="n">path</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="nc">Path</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nc">io</span><span class="p">::</span><span class="nb">Result</span><span class="o">&lt;</span><span class="n">Config</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">text</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">fs</span><span class="p">::</span><span class="n">read_to_string</span><span class="p">(</span><span class="n">path</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
+<span class="w">        </span><span class="c1">// ... 80 lines of parsing ...</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="n">inner</span><span class="p">(</span><span class="n">path</span><span class="p">.</span><span class="n">as_ref</span><span class="p">())</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>Related habits: use <code>&amp;dyn Trait</code> or <code>Box&lt;dyn Trait&gt;</code> at boundaries that are not hot; don't put <code>#[inline]</code> on large generic functions (it copies them into every caller crate); prefer <code>impl Trait</code> arguments only where the caller benefits.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://nnethercote.github.io/perf-book/compile-times.html" target="_blank" rel="noopener">Rust Performance Book: compile times</a></li></ul></div></article><article class="q" id="t22" data-kind="speed-up" data-avail="stable"><header class="q-head"><span class="q-num"><a href="#t22" aria-label="Link to item 22">22</a></span><h3>A fast edit loop: <code>cargo check</code>, bacon, rust-analyzer's own target dir</h3><span class="tags"><span class="tag tag-kind">Speed up</span><span class="tag tag-stable" title="Ships with the stable toolchain">Stable</span></span></header><div class="short"><p class="short-label">Use it when</p><p>you wait on the editor or on <code>cargo build</code> just to see errors. Over a third of survey respondents said the IDE and Cargo block each other.</p></div><div class="details"><ul>
+<li><strong>Check, don't build.</strong> <code>cargo check</code> stops after the frontend and skips codegen and linking. Build only when you need to run something.</li>
+<li><strong>Run checks in the background.</strong> <code>bacon</code> re-runs check, clippy or tests on save and shows only the first errors. <code>cargo-watch</code> was archived in January 2025 and points to bacon.</li>
+</ul>
+<p><code>sh
+  cargo install --locked bacon
+  bacon          # check
+  bacon clippy
+  bacon test</code></p>
+<ul>
+<li><strong>Stop rust-analyzer and your terminal fighting.</strong> By default both use <code>target/</code>. They block each other on the build lock, and when they use different flags each one invalidates the other's artifacts. Give rust-analyzer its own directory:</li>
+</ul>
+<p><code>json
+  // VS Code settings.json
+  { "rust-analyzer.cargo.targetDir": true }</code></p>
+<p><code>true</code> uses a subdirectory of <code>target/</code>; a string sets a path. It costs disk space, not time.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://dystroy.org/bacon/" target="_blank" rel="noopener">bacon</a></li><li><a href="https://rust-analyzer.github.io/book/configuration.html" target="_blank" rel="noopener">rust-analyzer configuration</a></li></ul></div></article><article class="q" id="t23" data-kind="speed-up" data-avail="stable"><header class="q-head"><span class="q-num"><a href="#t23" aria-label="Link to item 23">23</a></span><h3>Link a big dependency dynamically in dev</h3><span class="tags"><span class="tag tag-kind">Speed up</span><span class="tag tag-stable" title="Ships with the stable toolchain">Stable</span></span></header><div class="short"><p class="short-label">Use it when</p><p>your binary statically links a very large framework (a game engine, a GUI toolkit) and the link step dominates every rebuild even with a fast linker.</p></div><div class="details"><p>Build the framework as a Rust <code>dylib</code> once; each rebuild then links your code against it instead of re-linking all of its code into the binary. Bevy ships this as a feature and calls it its most effective compile-time setting:</p>
+<div class="hl"><pre><span></span><code>cargo<span class="w"> </span>run<span class="w"> </span>--features<span class="w"> </span>bevy/dynamic_linking
+</code></pre></div>
+
+<p>The same pattern works for your own heavy, rarely changing crate: a facade crate with <code>crate-type = ["dylib"]</code> behind a dev-only feature. Never ship with it: the binary then needs the library and the matching <code>std</code> shared library at runtime.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://bevy.org/learn/quick-start/getting-started/setup/" target="_blank" rel="noopener">Bevy: setup and fast compiles</a></li></ul></div></article></section><section class="sec" id="recipes"><div class="sec-head"><span class="sn">+</span><h2>Recipes</h2></div><div class="sec-intro"><p>Starting points to copy. Measure each change with item 1 and drop what does not help.</p>
+<p><strong>Every project (stable):</strong></p>
+<div class="hl"><pre><span></span><code><span class="c1"># Cargo.toml</span>
+<span class="k">[profile.dev]</span>
+<span class="n">debug</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"line-tables-only"</span>
+
+<span class="k">[profile.dev.package.</span><span class="s2">"*"</span><span class="k">]</span>
+<span class="n">opt-level</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">2</span>
+
+<span class="k">[profile.dist]</span>
+<span class="n">inherits</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"release"</span>
+<span class="n">codegen-units</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span>
+<span class="n">lto</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"fat"</span>
+</code></pre></div>
+
+<p><strong>Local dev loop on Linux (stable plus mold):</strong></p>
+<div class="hl"><pre><span></span><code><span class="c1"># .cargo/config.toml</span>
+<span class="k">[target.x86_64-unknown-linux-gnu]</span>
+<span class="n">linker</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"clang"</span>
+<span class="n">rustflags</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"-C"</span><span class="p">,</span><span class="w"> </span><span class="s2">"link-arg=-fuse-ld=mold"</span><span class="p">]</span>
+</code></pre></div>
+
+<p><strong>Local dev loop on nightly</strong> (put this in your user config, <code>~/.cargo/config.toml</code>, not in the repo):</p>
+<div class="hl"><pre><span></span><code><span class="k">[unstable]</span>
+<span class="n">codegen-backend</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+
+<span class="k">[profile.dev]</span>
+<span class="n">codegen-backend</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"cranelift"</span>
+
+<span class="k">[build]</span>
+<span class="n">rustflags</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"-Zunstable-options"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--jobs-frontend=8"</span><span class="p">]</span>
+</code></pre></div>
+
+<p><strong>CI:</strong> cache dependencies (<code>Swatinem/rust-cache</code> or sccache with a remote backend), keep incremental off, install tools as binaries, and print a timings report on main so regressions show:</p>
+<div class="hl"><pre><span></span><code><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cargo build --locked --timings</span>
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/upload-artifact@v4</span>
+<span class="w">  </span><span class="nt">with</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> name</span><span class="p">:</span><span class="w"> </span><span class="nv">cargo-timings</span><span class="p p-Indicator">,</span><span class="nt"> path</span><span class="p">:</span><span class="w"> </span><span class="nv">target/cargo-timings/cargo-timing.html</span><span class="w"> </span><span class="p p-Indicator">}</span>
+</code></pre></div>
+
+<p><strong>Workspace hygiene, as CI checks:</strong> <code>cargo shear --deny-warnings</code>, <code>cargo deny check bans</code> for duplicate versions, and <code>cargo hakari generate --diff</code> if you use hakari.</p></div></section><section class="sec" id="ecosystem-map"><div class="sec-head"><span class="sn">+</span><h2>Ecosystem map</h2></div><div class="sec-intro"><div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Answers</th>
+<th>Availability</th>
+<th>Reach for it when</th>
+<th>Skip it when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hyperfine</code></td>
+<td>Is it faster?</td>
+<td>crate</td>
+<td>Comparing any two configurations</td>
+<td>You need a breakdown, not a total</td>
+</tr>
+<tr>
+<td><code>cargo build --timings</code></td>
+<td>Which crates, which order, idle cores?</td>
+<td>stable</td>
+<td>Always first</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>-Zsection-timings</code>, <code>cargo report</code></td>
+<td>Finer split; why it rebuilt, after the fact</td>
+<td>nightly</td>
+<td>Stable report not detailed enough</td>
+<td>You only need a one-off answer</td>
+</tr>
+<tr>
+<td><code>cargo build -v</code>, <code>CARGO_LOG</code></td>
+<td>Why did this rebuild?</td>
+<td>stable</td>
+<td>Unexpected rebuilds</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>-Zself-profile</code> + measureme, <code>-Ztime-passes</code></td>
+<td>Which compiler pass is slow in one crate?</td>
+<td>nightly</td>
+<td>Frontend-heavy crate</td>
+<td>Codegen-heavy crate: use llvm-lines</td>
+</tr>
+<tr>
+<td><code>cargo llvm-lines</code></td>
+<td>Which generics are copied most?</td>
+<td>crate</td>
+<td>Codegen-heavy crate</td>
+<td>Frontend-heavy crate</td>
+</tr>
+<tr>
+<td><code>-Zmacro-stats</code>, <code>cargo expand</code></td>
+<td>How much code do macros generate?</td>
+<td>nightly / crate</td>
+<td>Many derives, slow frontend</td>
+<td>Few macros</td>
+</tr>
+<tr>
+<td><code>cargo tree -d / -e features</code>, <code>cargo deny</code></td>
+<td>Duplicate versions, unwanted features</td>
+<td>stable / crate</td>
+<td>Clean build too big</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>cargo shear</code>, <code>machete</code>, <code>udeps</code></td>
+<td>Unused dependencies</td>
+<td>crate</td>
+<td>Cleanup, CI gate</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>cargo wizard</code></td>
+<td>Which profile knobs exist?</td>
+<td>crate</td>
+<td>First tuning pass</td>
+<td>You already know the settings</td>
+</tr>
+<tr>
+<td>Profile settings</td>
+<td>Less debug info, optimised deps</td>
+<td>stable</td>
+<td>Every project</td>
+<td>—</td>
+</tr>
+<tr>
+<td>lld / mold / wild</td>
+<td>Faster linking</td>
+<td>stable / external</td>
+<td>Link-bound rebuilds, many test binaries</td>
+<td>Already on lld (x86_64 Linux) and link is small</td>
+</tr>
+<tr>
+<td><code>hint-mostly-unused</code></td>
+<td>Skip codegen for unused API</td>
+<td>nightly</td>
+<td>Huge SDK crates</td>
+<td>Crates you use most of</td>
+</tr>
+<tr>
+<td>Cranelift</td>
+<td>Faster debug codegen</td>
+<td>nightly</td>
+<td>Codegen-bound dev rebuilds</td>
+<td>Release, SIMD-heavy code, CI</td>
+</tr>
+<tr>
+<td>Parallel frontend</td>
+<td>Multi-threaded type checking</td>
+<td>nightly (default there)</td>
+<td>One big crate on the critical path</td>
+<td>Many small crates; low RAM</td>
+</tr>
+<tr>
+<td><code>cargo hakari</code> / <code>feature-unification</code></td>
+<td>Same deps, same features everywhere</td>
+<td>crate / nightly</td>
+<td>Rebuilds when switching <code>-p</code></td>
+<td>Small workspaces</td>
+</tr>
+<tr>
+<td><code>sccache</code>, <code>kache</code></td>
+<td>Reuse compiles across builds and machines</td>
+<td>crate</td>
+<td>CI, many checkouts</td>
+<td>Edit-rebuild loop</td>
+</tr>
+<tr>
+<td><code>Swatinem/rust-cache</code></td>
+<td>CI dependency cache</td>
+<td>crate</td>
+<td>GitHub Actions</td>
+<td>Other CI: use sccache</td>
+</tr>
+<tr>
+<td><code>cargo-chef</code></td>
+<td>Docker dependency layer</td>
+<td>crate</td>
+<td>Dockerfile builds</td>
+<td>Not using Docker</td>
+</tr>
+<tr>
+<td>Crate splitting</td>
+<td>Parallelism, smaller rebuilds</td>
+<td>stable</td>
+<td>Long serial tail, giant crate</td>
+<td>Small crates</td>
+</tr>
+<tr>
+<td>Outlining generics</td>
+<td>Less monomorphization</td>
+<td>stable</td>
+<td>llvm-lines shows many copies</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>bacon</code>, RA target dir</td>
+<td>Faster feedback, no lock fights</td>
+<td>crate / stable</td>
+<td>Editor and terminal block each other</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Dynamic linking in dev</td>
+<td>Cheap relinks of huge deps</td>
+<td>stable</td>
+<td>Engine or GUI framework</td>
+<td>Shipping builds</td>
+</tr>
+</tbody>
+</table></div></div></section><section class="sec" id="what-s-coming"><div class="sec-head"><span class="sn">+</span><h2>What&#x27;s coming</h2></div><div class="sec-intro"><ul>
+<li><strong>Parallel frontend</strong>: on by default on nightly since November 2026, being watched there before stable.</li>
+<li><strong>Workspace feature unification</strong> (<code>feature-unification = "workspace"</code>): implemented, unstable. Once stable, hakari is no longer needed.</li>
+<li><strong>Build directory</strong>: <code>build-dir</code> (stable since 1.91) separates intermediate artifacts from <code>target/</code>. Cargo 1.100 changed its internal layout, and nightly shrinks it further (no embedded metadata, finer-grained locks).</li>
+<li><strong>Slimmer <code>dev</code> profile</strong>: the new <code>debug</code> profile (1.99) prepares for less debug info in <code>dev</code> by default. Build scripts and proc macros drop std debug info in 1.102.</li>
+<li><strong>Rust 2026 "Fast Builds" roadmap</strong>: relink-don't-rebuild (skip recompiling dependents when only private code changed), incremental linking with wild, a redesign of incremental compilation, Cranelift performance work, and an experimental TPDE backend for very fast debug codegen.</li>
+</ul></div></section><section class="sec" id="further-reading"><div class="sec-head"><span class="sn">+</span><h2>Further reading</h2></div><div class="sec-intro"><ul>
+<li><a href="https://doc.rust-lang.org/cargo/guide/build-performance.html">Cargo Book: Optimizing build performance</a>: the official guide, added in Cargo 1.92.</li>
+<li><a href="https://corrode.dev/blog/tips-for-faster-rust-compile-times/">corrode: Tips for faster Rust compile times</a>: the longest practical checklist, kept up to date.</li>
+<li><a href="https://matklad.github.io/2021/09/04/fast-rust-builds.html">matklad: Fast Rust builds</a>: from 2021, still the clearest explanation of CI, crate graphs and generics.</li>
+<li><a href="https://nnethercote.github.io/perf-book/compile-times.html">The Rust Performance Book: compile times</a>: short, accurate, maintained by a compiler contributor.</li>
+<li><a href="https://nnethercote.github.io/2025/12/05/how-to-speed-up-the-rust-compiler-in-december-2025.html">How to speed up the Rust compiler in December 2025</a>: recent compiler-side wins, including macro-stats findings.</li>
+<li><a href="https://blog.rust-lang.org/2025/09/10/rust-compiler-performance-survey-2025-results/">Rust compiler performance survey 2025 results</a>: where build time hurts users, with numbers.</li>
+<li><a href="https://rust-lang.github.io/goals/2026/roadmap-fast-builds.html">Rust 2026 roadmap: Fast builds</a>: what the project is working on next.</li>
+</ul></div></section>
+      <p class="empty" id="no-match" hidden>Nothing matches. Clear the search or change the filters.</p>
+      <div class="foot">Built 2026-12-12 from <a href="https://github.com/dommyrock/interview-resources/blob/main/build-times/rust_build_times.md" target="_blank" rel="noopener"><code>build-times/rust_build_times.md</code></a>.
+      Nightly-only flags change often: check the linked docs before relying on one in CI.</div>
+    </main>
+  </div>
+</div>
+
+<script>
+(() => {
+  const body = document.body;
+  const articles = [...document.querySelectorAll('article.q')];
+  const sections = [...document.querySelectorAll('section.sec')];
+  const tocLinks = new Map([...document.querySelectorAll('.toc a[data-q]')].map(a => [a.dataset.q, a]));
+  const search = document.getElementById('q-search');
+  const count = document.getElementById('match-count');
+  const empty = document.getElementById('no-match');
+  const text = new Map(articles.map(a => [a, a.textContent.toLowerCase()]));
+  let kind = 'all', avail = 'all';
+  const filtering = () => kind !== 'all' || avail !== 'all' || search.value.trim() !== '';
+
+  function apply() {
+    const q = search.value.trim().toLowerCase();
+    let shown = 0;
+    for (const a of articles) {
+      const ok = (kind === 'all' || a.dataset.kind === kind) && (avail === 'all' || a.dataset.avail === avail) && (!q || text.get(a).includes(q));
+      a.hidden = !ok;
+      const link = tocLinks.get(a.id);
+      if (link) link.parentElement.hidden = !ok;
+      if (ok) shown++;
+    }
+    const f = filtering();
+    for (const s of sections) {
+      const hasCards = s.querySelector('article.q');
+      s.hidden = f && (!hasCards || !s.querySelector('article.q:not([hidden])'));
+    }
+    document.querySelectorAll('.toc-sec').forEach(li => {
+      li.hidden = f && !li.querySelector('li:not([hidden]) a[data-q]');
+    });
+    empty.hidden = shown !== 0;
+    count.textContent = shown === articles.length ? `${shown} tools and techniques` : `${shown} of ${articles.length}`;
+  }
+
+  function seg(id, set) {
+    const g = document.getElementById(id);
+    g.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      g.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+      set(b.dataset.v); apply();
+    });
+  }
+  seg('kind-seg', v => { kind = v; });
+  seg('avail-seg', v => { avail = v; });
+  const viewSeg = document.getElementById('view-seg');
+  viewSeg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    viewSeg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    body.classList.toggle('view-short', b.dataset.v === 'short');
+  });
+
+  search.addEventListener('input', apply);
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && document.activeElement !== search && !e.target.closest('input, textarea')) {
+      e.preventDefault(); search.focus();
+    } else if (e.key === 'Escape' && document.activeElement === search) {
+      search.value = ''; apply(); search.blur();
+    }
+  });
+
+  const toc = document.getElementById('toc');
+  const wide = window.matchMedia('(min-width: 980px)');
+  const syncToc = () => { if (wide.matches) toc.open = true; };
+  syncToc();
+  wide.addEventListener('change', syncToc);
+  toc.addEventListener('click', e => { if (e.target.closest('a') && !wide.matches) toc.open = false; });
+
+  if ('IntersectionObserver' in window) {
+    let current = null;
+    const io = new IntersectionObserver(entries => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        const link = tocLinks.get(en.target.id);
+        if (!link || link === current) continue;
+        current?.classList.remove('current');
+        link.classList.add('current');
+        current = link;
+      }
+    }, { rootMargin: '-20% 0px -70% 0px' });
+    articles.forEach(a => io.observe(a));
+  }
+
+  document.querySelectorAll('.details > .hl, .sec-intro > .hl').forEach(block => {
+    const pre = block.querySelector('pre'); if (!pre) return;
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'copy'; btn.textContent = 'Copy';
+    btn.addEventListener('click', () => {
+      const done = () => { btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = 'Copy'; }, 1400); };
+      const fallback = () => {
+        const range = document.createRange(); range.selectNodeContents(pre);
+        const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+        btn.textContent = 'Selected'; setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
+      };
+      try { navigator.clipboard.writeText(pre.innerText).then(done, fallback); } catch { fallback(); }
+    });
+    block.appendChild(btn);
+  });
+
+  apply();
+})();
+</script>
+
+</body>
+</html>

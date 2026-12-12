@@ -3,6 +3,8 @@
 
 usage: build.py rust|arch MARKDOWN OUT_HTML [--sibling URL]
 """
+from __future__ import annotations
+
 import html
 import re
 import sys

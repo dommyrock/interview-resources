@@ -27,6 +27,13 @@ python3 build/build.py arch interview_questions_architecture.md artifacts/archit
   --sibling https://claude.ai/artifact/T8utwrMAVDWVQU35nkfZFG
 ```
 
+The standalone build-times guide in `build-times/` has its own generator, which reuses the template's CSS:
+
+```sh
+python3 build/build_guide.py build-times/rust_build_times.md build-times/index.html
+python3 -m http.server 8000   # then open http://localhost:8000/build-times/
+```
+
 `--sibling` sets the cross-link between the two pages. `build/extras.py` holds the page config and the custom infographics, and `build/template.html` holds the page's CSS and JS.
 
 ## Good Rust resources
