@@ -226,6 +226,23 @@ figcaption { font-size: 14px; color: var(--muted); margin-top: 10px; max-width: 
 .stage .hl { margin: 4px 0 0; }
 .stage .hl pre { font-size: 12.5px; padding: 10px 14px; }
 
+/* Side-by-side comparison figure */
+.cmp { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 720px) { .cmp { grid-template-columns: 1fr 1fr; } }
+.cmp-col { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 16px; }
+.cmp-head { font-family: var(--f-display); font-weight: 700; font-size: 16px; margin: 0; }
+.cmp-sub { font-size: 14px; color: var(--muted); margin: 2px 0 12px; }
+.cmp-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cmp-chain { display: flex; flex-direction: column; align-items: stretch; }
+.cmp-box { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); background: var(--sunken); border-radius: 8px; padding: 8px 10px; font-size: 14px; line-height: 1.35; }
+.cmp-box.ok { border-color: var(--ok); background: var(--ok-soft); }
+.cmp-box.cond { border-color: var(--cond); background: var(--cond-soft); }
+.cmp-name { font-weight: 600; }
+.cmp-name code { background: none; padding: 0; }
+.cmp-note { color: var(--muted); font-size: 13px; }
+.cmp-note code { background: none; padding: 0; }
+.cmp-arrow { text-align: center; color: var(--muted); line-height: 1.2; font-size: 15px; }
+
 /* SVG figures */
 .svgfig { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto; }
 .svgfig svg { display: block; width: 100%; max-width: 760px; min-width: 520px; height: auto; margin: 0 auto; color: var(--fg); font-family: var(--f-mono); }

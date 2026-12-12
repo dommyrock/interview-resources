@@ -221,6 +221,23 @@ figcaption { font-size: 14px; color: var(--muted); margin-top: 10px; max-width: 
 .stage .hl { margin: 4px 0 0; }
 .stage .hl pre { font-size: 12.5px; padding: 10px 14px; }
 
+/* Side-by-side comparison figure */
+.cmp { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 720px) { .cmp { grid-template-columns: 1fr 1fr; } }
+.cmp-col { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 16px; }
+.cmp-head { font-family: var(--f-display); font-weight: 700; font-size: 16px; margin: 0; }
+.cmp-sub { font-size: 14px; color: var(--muted); margin: 2px 0 12px; }
+.cmp-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cmp-chain { display: flex; flex-direction: column; align-items: stretch; }
+.cmp-box { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); background: var(--sunken); border-radius: 8px; padding: 8px 10px; font-size: 14px; line-height: 1.35; }
+.cmp-box.ok { border-color: var(--ok); background: var(--ok-soft); }
+.cmp-box.cond { border-color: var(--cond); background: var(--cond-soft); }
+.cmp-name { font-weight: 600; }
+.cmp-name code { background: none; padding: 0; }
+.cmp-note { color: var(--muted); font-size: 13px; }
+.cmp-note code { background: none; padding: 0; }
+.cmp-arrow { text-align: center; color: var(--muted); line-height: 1.2; font-size: 15px; }
+
 /* SVG figures */
 .svgfig { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto; }
 .svgfig svg { display: block; width: 100%; max-width: 760px; min-width: 520px; height: auto; margin: 0 auto; color: var(--fg); font-family: var(--f-mono); }
@@ -1018,4 +1035,50 @@ figcaption { font-size: 14px; color: var(--muted); margin-top: 10px; max-width: 
 
   apply();
 })();
+</script>
+<script type="module">
+// The artifact viewer renders <pre class="mermaid"> itself. Anywhere else (a local server, a file),
+// nothing does, and the diagrams show as source text. Wait for the host to have its turn, then
+// render whatever is still unprocessed.
+const pending = () => [...document.querySelectorAll('pre.mermaid:not([data-processed])')]
+  .filter(el => !el.querySelector('svg'));
+setTimeout(async () => {
+  if (!pending().length) return;
+  try {
+    const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs');
+    const theme = document.documentElement.dataset.theme;
+    const dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+    const css = getComputedStyle(document.documentElement);
+    const v = name => css.getPropertyValue(name).trim();
+    mermaid.initialize({
+      startOnLoad: false, securityLevel: 'strict', theme: 'base',
+      themeVariables: {
+        darkMode: dark, fontFamily: getComputedStyle(document.body).fontFamily, fontSize: '14px',
+        background: v('--surface'), mainBkg: v('--surface'), primaryColor: v('--surface'),
+        primaryTextColor: v('--fg'), textColor: v('--fg'), primaryBorderColor: v('--muted'), nodeBorder: v('--muted'),
+        lineColor: v('--muted'), clusterBkg: v('--sunken'), clusterBorder: v('--line'), titleColor: v('--fg'),
+        edgeLabelBackground: v('--surface'), secondaryColor: v('--sunken'), tertiaryColor: v('--accent-soft'),
+        actorBkg: v('--surface'), actorBorder: v('--muted'), actorTextColor: v('--fg'), signalColor: v('--fg'),
+        signalTextColor: v('--fg'), labelBoxBkgColor: v('--sunken'), noteBkgColor: v('--accent-soft'),
+        noteTextColor: v('--fg'), noteBorderColor: v('--accent'),
+      },
+    });
+    // Render one by one with our own ids: mermaid's default ids come from Date.now(), and diagrams
+    // rendered within the same millisecond overwrite each other and come out empty.
+    let n = 0;
+    for (const el of pending()) {
+      const src = el.textContent;
+      try {
+        const { svg, bindFunctions } = await mermaid.render(`mmd-${n++}`, src);
+        el.innerHTML = svg;
+        el.setAttribute('data-processed', 'true');
+        bindFunctions?.(el);
+      } catch (e) {
+        console.warn('mermaid: diagram left as source', e);
+      }
+    }
+  } catch (e) {
+    console.warn('mermaid: diagrams left as source', e);
+  }
+}, 1200);
 </script>

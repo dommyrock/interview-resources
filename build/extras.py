@@ -185,7 +185,37 @@ EXPAND_CONTRACT = """
 </figure>
 """
 
+def _chain(items):
+    out = []
+    for i, (name, note, cls) in enumerate(items):
+        if i:
+            out.append('<span class="cmp-arrow" aria-hidden="true">&darr;</span>')
+        note_html = f'<span class="cmp-note">{note}</span>' if note else ""
+        out.append(f'<span class="cmp-box {cls}"><span class="cmp-name">{name}</span>{note_html}</span>')
+    return f'<div class="cmp-chain">{"".join(out)}</div>'
+
+
+DISPATCH = (
+    '<figure class="xg"><p class="xg-title">What the compiler emits for each call</p><div class="cmp">'
+    '<div class="cmp-col"><p class="cmp-head">Static: <code>alert::&lt;N&gt;</code></p>'
+    '<p class="cmp-sub">One copy per type you call it with</p><div class="cmp-pair">'
+    + _chain([("<code>alert::&lt;Email&gt;</code>", "own machine code", ""), ("<code>Email::send</code>", "direct call, can be inlined", "ok")])
+    + _chain([("<code>alert::&lt;Slack&gt;</code>", "own machine code", ""), ("<code>Slack::send</code>", "direct call, can be inlined", "ok")])
+    + "</div></div>"
+    '<div class="cmp-col"><p class="cmp-head">Dynamic: <code>alert_dyn</code></p>'
+    '<p class="cmp-sub">One copy for every type</p>'
+    + _chain([
+        ("<code>alert_dyn</code>", "one machine-code copy", ""),
+        ("<code>&amp;dyn Notifier</code>", "fat pointer: data ptr + vtable ptr", ""),
+        ("vtable for the real type", "drop, size, align, <code>send</code>", ""),
+        ("<code>Email::send</code> or <code>Slack::send</code>", "indirect call, picked at runtime", "cond"),
+    ])
+    + "</div></div></figure>"
+)
+
+
 EXTRAS = {
+    ("rust", 8): {"replace_mermaid": {0: DISPATCH}},
     ("rust", 20): {"replace_mermaid": {0: PIN_SVG}},
     ("rust", 29): {"replace_mermaid": {1: RUSTC_STAGES}},
     ("rust", 31): {"after_mermaid": {0: PROC_MACRO_STAGES}},

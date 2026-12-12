@@ -82,10 +82,6 @@ https://ohadravid.github.io/posts/2023-07-put-a-pin-on-that/
 
 https://sunshowers.io/posts/cancelling-async-rust/
 
-#### Cancellation Safety in Different Rust Async Runtimes (Bishonen's Blog)
-
-https://bshn.rs/blog/2026-04-01-cancellation-safety-in-async-rust-runtimes/
-
 #### Rust Cancellation Safety Overview (gist)
 
 https://gist.github.com/dommyrock/5dec54f5295b90c2050e873a74914dcf

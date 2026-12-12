@@ -166,43 +166,116 @@ fn validates() { assert!(my_crate::is_valid("x")); }
 
 `intermediate`
 
-> **Short answer:** Generics are monomorphized. The compiler emits a separate copy of the function for each concrete type, so calls are direct and can be inlined, but binary size and compile time grow. `dyn Trait` compiles to one copy that calls methods through a vtable at runtime. That lets you mix different types in one collection, at the cost of an indirect call and usually a `Box` or a reference.
+> **Short answer:** Generics (`<T: Trait>`, or `impl Trait` in argument position) are resolved at compile time. The compiler emits a separate copy of the code for each concrete type, so calls are direct and can be inlined, but compile time and binary size grow and the type parameter spreads to every struct and function that holds the value. `dyn Trait` is resolved at runtime through a vtable. One compiled copy handles every type, so you can pick the implementation from config or mix types in one `Vec`, at the cost of an indirect call, usually a `Box`, and a trait that must be dyn compatible. Default to generics in libraries and hot paths; use `dyn` for plugins, heterogeneous collections and runtime choice.
+
+One trait, two implementations, used both ways:
 
 ```rust
-use std::f64::consts::PI;
+trait Notifier {
+    fn send(&self, msg: &str);
+}
 
-trait Shape { fn area(&self) -> f64; }
-struct Circle(f64);
-impl Shape for Circle { fn area(&self) -> f64 { PI * self.0 * self.0 } }
+struct Email { to: String }
+struct Slack { channel: String }
 
-// Static dispatch: one compiled copy per T.
-fn total<T: Shape>(xs: &[T]) -> f64 { xs.iter().map(Shape::area).sum() }
-
-// Dynamic dispatch: one compiled copy, items can be different types.
-fn total_dyn(xs: &[Box<dyn Shape>]) -> f64 { xs.iter().map(|s| s.area()).sum() }
-
-// Return position: hides the type, but it is still one static type.
-fn unit_circle() -> impl Shape { Circle(1.0) }
+impl Notifier for Email { fn send(&self, msg: &str) { println!("mail {}: {msg}", self.to) } }
+impl Notifier for Slack { fn send(&self, msg: &str) { println!("#{}: {msg}", self.channel) } }
 ```
+
+**Static dispatch.** The concrete type is part of the signature:
+
+```rust
+// Two spellings of the same thing; `impl Notifier` is sugar for <N: Notifier>.
+fn alert<N: Notifier>(n: &N, msg: &str) { n.send(msg) }
+fn alert2(n: &impl Notifier, msg: &str) { n.send(msg) }
+
+alert(&Email { to: "ops@x.io".into() }, "disk full");   // compiles alert::<Email>
+alert(&Slack { channel: "ops".into() }, "disk full");    // compiles alert::<Slack>, a second copy
+
+// Storing one: the type parameter leaks into the struct and everything that touches it.
+struct Service<N: Notifier> { notifier: N }
+
+impl<N: Notifier> Service<N> {
+    fn run(&self) { self.notifier.send("started") }
+}
+
+fn start<N: Notifier>(svc: Service<N>) { svc.run() }      // callers must be generic too
+
+// Choosing at runtime does not compile: the two branches have different types.
+// let svc = if cfg.slack { Service { notifier: Slack { .. } } } else { Service { notifier: Email { .. } } };
+// error[E0308]: `if` and `else` have incompatible types
+```
+
+**Dynamic dispatch.** The concrete type is erased behind a pointer:
+
+```rust
+fn alert_dyn(n: &dyn Notifier, msg: &str) { n.send(msg) }  // one compiled copy for every type
+
+struct Service { notifier: Box<dyn Notifier> }              // no type parameter
+
+fn start(svc: Service) { svc.notifier.send("started") }    // plain function
+
+// Pick the implementation at runtime:
+let notifier: Box<dyn Notifier> = if cfg.slack {
+    Box::new(Slack { channel: "ops".into() })
+} else {
+    Box::new(Email { to: "ops@x.io".into() })
+};
+let svc = Service { notifier };
+
+// Mix types in one collection:
+let all: Vec<Box<dyn Notifier>> = vec![
+    Box::new(Email { to: "ops@x.io".into() }),
+    Box::new(Slack { channel: "ops".into() }),
+];
+for n in &all { n.send("deploy done") }
+```
+
+**`impl Trait` in return position** hides the type from the caller, but it is still one static type chosen by the function:
+
+```rust
+fn default_notifier() -> impl Notifier { Email { to: "ops@x.io".into() } }   // fine
+
+fn from_cfg(slack: bool) -> impl Notifier {
+    if slack { Slack { channel: "ops".into() } } else { Email { to: "ops@x.io".into() } }
+    // error[E0308]: `if` and `else` have incompatible types
+}
+// Fix: return Box<dyn Notifier>, or an enum with one variant per implementation.
+```
+
+How the two compile:
 
 ```mermaid
-flowchart LR
-  subgraph STATIC["generic: total::#lt;T#gt;"]
-    direction TB
-    G1["total::#lt;Circle#gt;"] --> A1["Circle::area<br/>direct call, inlinable"]
-    G2["total::#lt;Square#gt;"] --> A2["Square::area<br/>direct call, inlinable"]
+flowchart TB
+  subgraph STATIC["Static: alert::#lt;N#gt;"]
+    S1["alert::#lt;Email#gt;"] --> E1["Email::send<br/>direct call, can inline"]
+    S2["alert::#lt;Slack#gt;"] --> E2["Slack::send<br/>direct call, can inline"]
   end
-  subgraph DYN["trait object: total_dyn"]
-    direction TB
-    F["one compiled function"] --> P["fat pointer<br/>data ptr + vtable ptr"]
-    P --> V["vtable<br/>drop, size, align, area"]
-    V --> X["Circle::area or Square::area<br/>indirect call"]
+  subgraph DYN["Dynamic: alert_dyn"]
+    D["one compiled alert_dyn"] --> P["&dyn Notifier<br/>data ptr + vtable ptr"]
+    P --> V["vtable: drop, size, align, send"]
+    V --> X["Email::send or Slack::send<br/>indirect call"]
   end
 ```
+
+How they compare in use:
+
+| | Generics: `<N: Notifier>` / `impl Notifier` | Trait object: `dyn Notifier` |
+|---|---|---|
+| Calling a function | `alert(&email, ..)`: nothing extra | `alert_dyn(&email, ..)`: nothing extra for `&dyn`; `Box::new(..)` to own it |
+| Storing in a struct | `Service<N>`: the parameter spreads to every user | `Box<dyn Notifier>`: no parameter |
+| Choosing the type at runtime | no: both branches must be one type | yes |
+| Mixing types in one `Vec` | no | yes |
+| Returning one of several types | no (`-> impl Trait` is one type) | yes (`-> Box<dyn Trait>`) |
+| Trait may have generic methods, `-> Self`, `async fn` | yes | no: the trait must be dyn compatible |
+| Call cost | direct, inlinable | indirect call through the vtable, rarely inlined |
+| Compile time and binary size | one copy per type used | one copy |
+| Error messages | long types like `Service<Retry<Email>>` | short |
 
 - `&dyn Trait` and `Box<dyn Trait>` are fat pointers: a data pointer plus a vtable pointer.
 - A trait works as `dyn Trait` only if it is dyn compatible, the new name for "object safe". `Self` may appear only as the receiver, so no `-> Self` and no `Self` parameters. Also no generic methods, no functions without a receiver, no associated consts, no `async fn` or `-> impl Trait`. A method that breaks a rule can opt out with `where Self: Sized`, and the rest of the trait stays usable as `dyn`.
-- `impl Trait` in return position can't return two different types from two branches. Use `Box<dyn Trait>` or an enum for that.
+- A middle ground: a generic public API with a non-generic `dyn` core (`pub fn alert(n: &impl Notifier, msg: &str) { alert_dyn(n, msg) }`) gives callers the ergonomic signature and compiles the body once.
+- When the set of types is closed and known, an `enum` with one variant per type is often better than both: no allocation, exhaustive `match`, and it can be stored and mixed freely.
 
 **Docs:** [Book: trait objects](https://doc.rust-lang.org/book/ch18-02-trait-objects.html) · [Reference: dyn compatibility](https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility) · [Reference: `impl Trait`](https://doc.rust-lang.org/reference/types/impl-trait.html)
 
