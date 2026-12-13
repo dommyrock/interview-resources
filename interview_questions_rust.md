@@ -107,7 +107,45 @@ fn port(raw: &str) -> Result<u16, ConfigError> {
 - `anyhow::Context` adds a message to the chain: `.context("loading config")?`.
 - Panics unwind by default and can be caught at thread boundaries. `panic = "abort"` in the profile turns them into an immediate abort.
 
-**Docs:** [Book: error handling](https://doc.rust-lang.org/book/ch09-00-error-handling.html) · [Reference: the `?` operator](https://doc.rust-lang.org/reference/expressions/operator-expr.html#the-try-propagation-expression) · [thiserror](https://docs.rs/thiserror) · [anyhow](https://docs.rs/anyhow)
+**Note: `From` / `Into` and `TryFrom` / `TryInto`.** These are the standard conversion traits. The `From` pair is for conversions that always succeed, and the `TryFrom` pair is for conversions that can fail.
+
+- **`From<T>`:** an infallible conversion from `T`, such as `String::from("hi")` or `u64::from(7u32)`. Implement `From`, never `Into`, because a blanket impl gives you `Into` for free. It's also what `?` calls to turn one error type into another, which is what `#[from]` above generates.
+- **`Into<T>`:** the same conversion from the caller's side, `let s: String = "hi".into();`. Use it as a bound so callers can pass several types: `fn new(name: impl Into<String>)` accepts both `&str` and `String`.
+- **`TryFrom<T>`:** a fallible conversion that returns `Result<Self, Self::Error>`, such as narrowing `u16::try_from(70_000u32)` or validating input into a newtype. It's the standard way to say "this type can only be built from valid input".
+- **`TryInto<T>`:** the caller's side of `TryFrom`, `let port: u16 = n.try_into()?;`. As with `Into`, implement `TryFrom` and get `TryInto` for free. Both are in the prelude since the 2021 edition.
+- **Rule of thumb:** if the conversion can lose data or reject input, use `TryFrom`, not `From`. Don't hide a panic or a silent truncation in a `From` impl, and prefer `try_from` over `as` for numeric casts, since `as` truncates silently.
+
+```rust
+struct Port(u16);
+
+impl TryFrom<u32> for Port {
+    type Error = String;
+    fn try_from(n: u32) -> Result<Self, Self::Error> {
+        match u16::try_from(n) {
+            Ok(p) if p != 0 => Ok(Port(p)),
+            _ => Err(format!("{n} is not a valid port")),
+        }
+    }
+}
+
+struct User { name: String }
+
+impl User {
+    fn new(name: impl Into<String>) -> Self {   // takes &str or String
+        User { name: name.into() }
+    }
+}
+
+fn main() {
+    let big: u64 = u64::from(7u32);             // From: widening never fails
+    let port: Port = 8080u32.try_into().unwrap(); // TryInto, via our TryFrom impl
+    assert!(Port::try_from(70_000).is_err());
+    let user = User::new("ana");
+    println!("{big} {} {}", port.0, user.name);
+}
+```
+
+**Docs:** [Book: error handling](https://doc.rust-lang.org/book/ch09-00-error-handling.html) · [Reference: the `?` operator](https://doc.rust-lang.org/reference/expressions/operator-expr.html#the-try-propagation-expression) · [thiserror](https://docs.rs/thiserror) · [anyhow](https://docs.rs/anyhow) · [`From`](https://doc.rust-lang.org/std/convert/trait.From.html) · [`Into`](https://doc.rust-lang.org/std/convert/trait.Into.html) · [`TryFrom`](https://doc.rust-lang.org/std/convert/trait.TryFrom.html) · [`TryInto`](https://doc.rust-lang.org/std/convert/trait.TryInto.html)
 
 ### 6. `Vec` vs `LinkedList`: which one, and when?
 
