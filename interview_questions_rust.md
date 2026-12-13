@@ -830,6 +830,8 @@ fn main() {
 }
 ```
 
+**Short version:** `LazyLock` is `OnceLock` with the closure fixed at creation. Use `LazyLock` when the value always comes from the same closure, and `OnceLock` when the value is only known at runtime.
+
 **Docs:** [`thread::scope`](https://doc.rust-lang.org/std/thread/fn.scope.html) · [`std::sync::atomic`](https://doc.rust-lang.org/std/sync/atomic/index.html) · [`std::sync::mpsc`](https://doc.rust-lang.org/std/sync/mpsc/index.html) · [`OnceLock`](https://doc.rust-lang.org/std/sync/struct.OnceLock.html) · [`LazyLock`](https://doc.rust-lang.org/std/sync/struct.LazyLock.html) · [Actors with Tokio](https://ryhl.io/blog/actors-with-tokio/)
 
 ## 4 · Async
