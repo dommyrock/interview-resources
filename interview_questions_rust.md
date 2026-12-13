@@ -798,6 +798,38 @@ flowchart LR
   A -- "reply over oneshot" --> H2
 ```
 
+**Note: `OnceLock` vs `LazyLock`.** Both are thread-safe and both initialize a value exactly once. If several threads race on the first access, one runs the initializer and the others block until it's done. The difference is who supplies the initializer, and when.
+
+- **`OnceLock<T>`** (Rust 1.70+) starts empty and carries no initializer. You supply the value at the access site: `get_or_init(|| ...)` fills it on first call, `set(v)` fills it once and returns `Err(v)` if it was already set, and `get()` returns `Option<&T>` so you can check whether it's filled. Use it when the value is only known at runtime, such as config parsed in `main`, or when different call sites might initialize it.
+- **`LazyLock<T, F = fn() -> T>`** (Rust 1.80+) stores its initializer from the start, `LazyLock::new(|| ...)`, and runs it automatically on the first deref. You use it like a plain `static` value, with no `get_or_init` at each use. Use it when the value can always be computed the same way, such as a compiled regex, a lookup table or a default client. Its closure takes no arguments, so it can't receive runtime input.
+- **Panics in the initializer:** with `OnceLock` the cell stays empty and a later call can try again. With `LazyLock` the lock is poisoned and every later access panics.
+- **Relationship:** `LazyLock` is essentially a `OnceLock` plus the stored closure. The single-threaded versions are `OnceCell` and `LazyCell` in `std::cell`. Together they replace the `lazy_static` and `once_cell` crates.
+
+```rust
+use std::collections::HashMap;
+use std::sync::{LazyLock, OnceLock};
+
+// LazyLock: the initializer is fixed at the definition and runs on first use.
+static COUNTRY_CODES: LazyLock<HashMap<&str, &str>> =
+    LazyLock::new(|| HashMap::from([("HR", "Croatia"), ("AT", "Austria")]));
+
+// OnceLock: starts empty, and main fills it with a value known only at runtime.
+struct Config { db_url: String }
+static CONFIG: OnceLock<Config> = OnceLock::new();
+
+fn config() -> &'static Config {
+    CONFIG.get().expect("config not initialized")
+}
+
+fn main() {
+    let db_url = std::env::args().nth(1).unwrap_or_else(|| "postgres://localhost".into());
+    assert!(CONFIG.set(Config { db_url }).is_ok(), "config set twice");
+
+    println!("{}", COUNTRY_CODES["HR"]);   // first access runs the closure
+    println!("{}", config().db_url);
+}
+```
+
 **Docs:** [`thread::scope`](https://doc.rust-lang.org/std/thread/fn.scope.html) · [`std::sync::atomic`](https://doc.rust-lang.org/std/sync/atomic/index.html) · [`std::sync::mpsc`](https://doc.rust-lang.org/std/sync/mpsc/index.html) · [`OnceLock`](https://doc.rust-lang.org/std/sync/struct.OnceLock.html) · [`LazyLock`](https://doc.rust-lang.org/std/sync/struct.LazyLock.html) · [Actors with Tokio](https://ryhl.io/blog/actors-with-tokio/)
 
 ## 4 · Async
