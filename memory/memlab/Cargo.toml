@@ -1,0 +1,9 @@
+[package]
+name = "memlab"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Debug info in release builds, so valgrind, heaptrack and perf show line numbers.
+[profile.release]
+debug = true

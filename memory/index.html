@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Memory in Rust and Linux: one Vec&lt;i32&gt;, end to end</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Schibsted+Grotesk:wght@500;700;800&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&display=swap">
+<style>
+/* Layout: sticky filter bar, question index on the left, one reading column on the right. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --sunken: #eef0f4;
+  --fg: #171a21;
+  --muted: #586070;
+  --line: #dde1e8;
+  --accent: #2f6f8f;
+  --accent-soft: #e3f0f6;
+  --accent-ink: #1d5470;
+  --basic: #2f7a4b; --basic-soft: #e4f2e9;
+  --inter: #93570a; --inter-soft: #faefdc;
+  --adv: #6a3fb8; --adv-soft: #eee7fa;
+  --ok: #2f7a4b; --ok-soft: #e4f2e9;
+  --bad: #b42318; --bad-soft: #fce8e6;
+  --cond: #93570a; --cond-soft: #faefdc;
+  --code-bg: #f0f2f6;
+  --code-fg: #1d2129;
+  --c-kw: #8a2a6b; --c-ty: #0b6675; --c-str: #2f6a1f; --c-com: #6b7280;
+  --c-num: #9a4d00; --c-fn: #1f4fbf; --c-mac: #7a3fb8; --c-attr: #85570a; --c-life: #b4441c;
+  --f-display: "Schibsted Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-body: "Source Sans 3", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --surface: #161a20; --sunken: #1b2027; --fg: #e7e9ee; --muted: #9aa2b1; --line: #2a3039;
+    --accent: #7cc0e0; --accent-soft: #16252d; --accent-ink: #a9d8ee;
+    --basic: #72cf98; --basic-soft: #14291d; --inter: #f0b65c; --inter-soft: #2d2412; --adv: #b89ff5; --adv-soft: #231d37;
+    --ok: #72cf98; --ok-soft: #14291d; --bad: #f28b82; --bad-soft: #361a18; --cond: #f0b65c; --cond-soft: #2d2412;
+    --code-bg: #12161c; --code-fg: #dde1e8;
+    --c-kw: #e28bc8; --c-ty: #6fd0dc; --c-str: #9ad37a; --c-com: #7f8796;
+    --c-num: #f0a45e; --c-fn: #8fb4ff; --c-mac: #c4a3f7; --c-attr: #e6c07b; --c-life: #f0875f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --surface: #161a20; --sunken: #1b2027; --fg: #e7e9ee; --muted: #9aa2b1; --line: #2a3039;
+  --accent: #7cc0e0; --accent-soft: #16252d; --accent-ink: #a9d8ee;
+  --basic: #72cf98; --basic-soft: #14291d; --inter: #f0b65c; --inter-soft: #2d2412; --adv: #b89ff5; --adv-soft: #231d37;
+  --ok: #72cf98; --ok-soft: #14291d; --bad: #f28b82; --bad-soft: #361a18; --cond: #f0b65c; --cond-soft: #2d2412;
+  --code-bg: #12161c; --code-fg: #dde1e8;
+  --c-kw: #e28bc8; --c-ty: #6fd0dc; --c-str: #9ad37a; --c-com: #7f8796;
+  --c-num: #f0a45e; --c-fn: #8fb4ff; --c-mac: #c4a3f7; --c-attr: #e6c07b; --c-life: #f0875f;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 76px); }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--f-body);
+  font-size: 17px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+body::before {
+  content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px);
+  z-index: 10; background: var(--surface);
+}
+a { color: var(--accent-ink); text-underline-offset: 2px; }
+a:hover { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+code, pre { font-variant-ligatures: none; }
+code { font-family: var(--f-mono); font-size: 0.84em; background: var(--sunken); padding: 0.08em 0.32em; border-radius: 4px; }
+.gutter { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 1240px; margin: 0 auto; }
+
+/* Header */
+.masthead { background: var(--surface); border-bottom: 1px solid var(--line); padding-block: 40px 28px; }
+.eyebrow { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-ink); margin: 0 0 10px; }
+h1 { font-family: var(--f-display); font-weight: 800; font-size: clamp(32px, 5vw, 48px); line-height: 1.05; letter-spacing: -0.02em; margin: 0 0 14px; text-wrap: balance; }
+.lede { max-width: 64ch; color: var(--muted); font-size: 18px; margin: 0 0 20px; }
+.meta { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: baseline; font-size: 14px; color: var(--muted); }
+.meta a { white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 18px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--muted); }
+.legend li { display: flex; gap: 8px; align-items: baseline; }
+
+/* Level pill */
+.lv { display: inline-block; font-family: var(--f-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; white-space: nowrap; line-height: 1.6; }
+.lv-basic { color: var(--basic); background: var(--basic-soft); }
+.lv-intermediate { color: var(--inter); background: var(--inter-soft); }
+.lv-advanced { color: var(--adv); background: var(--adv-soft); }
+
+/* Toolbar */
+.toolbar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); padding-block: 10px; }
+.toolbar .wrap { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.search { flex: 1 1 220px; min-width: 0; position: relative; }
+.search input { width: 100%; font: inherit; font-size: 15px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px 7px 34px; }
+.search input::placeholder { color: var(--muted); }
+.search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); }
+.seg button { font: inherit; font-size: 14px; color: var(--muted); background: none; border: 0; padding: 6px 11px; cursor: pointer; white-space: nowrap; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--fg); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.seg button:hover { color: var(--fg); }
+.count { font-family: var(--f-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; white-space: nowrap; }
+
+/* Body layout */
+.layout { display: grid; grid-template-columns: 1fr; gap: 24px; padding-block: 24px 80px; }
+@media (min-width: 980px) { .layout { grid-template-columns: 250px minmax(0, 1fr); gap: 48px; } }
+.toc { font-size: 14px; min-width: 0; }
+.toc summary { cursor: pointer; font-family: var(--f-display); font-weight: 700; padding: 8px 0; }
+@media (min-width: 980px) {
+  .toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 72px); align-self: start; max-height: calc(100vh - 96px); overflow-y: auto; padding-right: 6px; }
+  .toc summary { display: none; }
+}
+.toc ol { list-style: none; margin: 0; padding: 0; }
+.toc .toc-sec { margin: 0 0 16px; }
+.toc .toc-sec > span { display: block; font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px; }
+.toc a { display: grid; grid-template-columns: 22px 1fr 8px; gap: 6px; align-items: baseline; text-decoration: none; color: var(--fg); padding: 3px 6px; border-radius: 6px; line-height: 1.35; }
+.toc a:hover { background: var(--sunken); }
+.toc a.current { background: var(--accent-soft); color: var(--accent-ink); }
+.toc .n { font-family: var(--f-mono); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.toc .dot { width: 7px; height: 7px; border-radius: 50%; align-self: center; }
+.dot-basic { background: var(--basic); } .dot-intermediate { background: var(--inter); } .dot-advanced { background: var(--adv); }
+
+main { min-width: 0; }
+.sec { margin: 0 0 24px; }
+.sec-head { display: flex; gap: 14px; align-items: baseline; border-bottom: 2px solid var(--fg); padding-bottom: 8px; margin: 8px 0 0; }
+.sec-head .sn { font-family: var(--f-mono); font-size: 13px; color: var(--accent-ink); }
+.sec-head h2 { font-family: var(--f-display); font-weight: 800; font-size: 26px; letter-spacing: -0.01em; margin: 0; }
+
+/* Question */
+.q { padding: 28px 0 30px; border-bottom: 1px solid var(--line); }
+.q-head { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 14px; align-items: baseline; }
+.q-num { font-family: var(--f-mono); font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 2ch; }
+.q-num a { color: inherit; text-decoration: none; }
+.q-num a:hover { color: var(--accent); }
+.q h3 { font-family: var(--f-display); font-weight: 700; font-size: 22px; line-height: 1.25; letter-spacing: -0.005em; margin: 0; text-wrap: balance; }
+.q h3 code { font-size: 0.82em; }
+@media (max-width: 560px) { .q-head { grid-template-columns: auto 1fr; } .q-head .lv { grid-column: 2; justify-self: start; } }
+.short { margin: 16px 0 0; background: var(--accent-soft); border-radius: 10px; padding: 14px 18px 16px; }
+.short .short-label { font-family: var(--f-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-ink); margin: 0 0 4px; }
+.short p { margin: 0; font-size: 17.5px; line-height: 1.55; }
+.short code { background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.reveal { display: none; margin: 16px 0 0; font: inherit; font-size: 15px; font-weight: 600; color: var(--accent-ink); background: var(--accent-soft); border: 1px dashed var(--accent); border-radius: 10px; padding: 12px 18px; width: 100%; text-align: left; cursor: pointer; }
+.details { margin-top: 18px; }
+.details > * { max-width: 72ch; }
+.details > .hl, .details > figure, .details > .table-wrap, .details > .xg { max-width: none; }
+.details p { margin: 0 0 12px; }
+.details ul, .details ol { margin: 0 0 14px; padding-left: 22px; }
+.details li { margin: 0 0 6px; }
+.details li::marker { color: var(--muted); }
+.details strong { font-weight: 600; }
+.details p > strong:first-child { font-family: var(--f-display); font-weight: 700; }
+.docs { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.docs li { margin: 0; }
+.docs a { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; text-decoration: none; color: var(--fg); border: 1px solid var(--line); background: var(--surface); padding: 4px 10px; border-radius: 999px; }
+.docs a:hover { border-color: var(--accent); color: var(--accent-ink); }
+.docs a::after { content: "\2197"; font-size: 11px; color: var(--muted); }
+.docs-label { font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); align-self: center; margin-right: 2px; }
+
+/* View modes */
+.view-short .q .details { display: none; }
+.view-quiz .q:not(.revealed) .short, .view-quiz .q:not(.revealed) .details { display: none; }
+.view-quiz .q:not(.revealed) .reveal { display: block; }
+
+/* Code */
+.hl { position: relative; margin: 6px 0 16px; background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px; }
+.hl pre { margin: 0; padding: 14px 16px; overflow-x: auto; font-family: var(--f-mono); font-size: 13.5px; line-height: 1.6; color: var(--code-fg); tab-size: 4; }
+.hl code { background: none; padding: 0; font-size: inherit; border-radius: 0; }
+.copy { position: absolute; top: 8px; right: 8px; font: inherit; font-family: var(--f-mono); font-size: 11px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.hl:hover .copy, .copy:focus-visible { opacity: 1; }
+@media (hover: none) { .copy { opacity: 1; } }
+.hl .k, .hl .kd, .hl .kn, .hl .kr, .hl .kp, .hl .kc, .hl .bp, .hl .ow { color: var(--c-kw); }
+.hl .kt, .hl .nc, .hl .nb, .hl .nt { color: var(--c-ty); }
+.hl .nf, .hl .nv, .hl .vi { color: var(--c-fn); }
+.hl .fm, .hl .nd { color: var(--c-mac); }
+.hl .s, .hl .s1, .hl .s2, .hl .sc, .hl .se, .hl .sa, .hl .sb, .hl .sh, .hl .dl { color: var(--c-str); }
+.hl .si { color: var(--c-attr); }
+.hl .m, .hl .mi, .hl .mf, .hl .mh, .hl .mb, .hl .mo, .hl .il { color: var(--c-num); }
+.hl .c, .hl .c1, .hl .cm, .hl .cs, .hl .sd, .hl .ch { color: var(--c-com); font-style: italic; }
+.hl .cp, .hl .cpf { color: var(--c-attr); }
+.hl .na { color: var(--c-life); }
+.hl .err { color: inherit; background: none; border: 0; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; margin: 6px 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 15px; line-height: 1.45; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { font-family: var(--f-display); font-weight: 700; font-size: 14px; background: var(--sunken); white-space: nowrap; }
+td:first-child { font-weight: 600; }
+td code, th code { white-space: nowrap; }
+.pill { display: inline-block; font-family: var(--f-mono); font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 6px; white-space: nowrap; }
+.pill code { background: none; padding: 0; font-size: inherit; }
+.pill-ok { color: var(--ok); background: var(--ok-soft); }
+.pill-bad { color: var(--bad); background: var(--bad-soft); }
+.pill-cond { color: var(--cond); background: var(--cond-soft); }
+
+/* Diagrams */
+figure { margin: 8px 0 18px; }
+figure.diagram { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto; }
+figure.diagram pre.mermaid { margin: 0; background: none; font-family: var(--f-body); text-align: center; min-width: 0; }
+figcaption { font-size: 14px; color: var(--muted); margin-top: 10px; max-width: 72ch; }
+
+/* Stage strip infographics */
+.xg { margin: 8px 0 20px; }
+.xg-title { font-family: var(--f-display); font-weight: 700; font-size: 16px; margin: 0 0 10px; }
+.stages { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; counter-reset: st; }
+.stage { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 0 12px; }
+.stage-rail { display: flex; flex-direction: column; align-items: center; }
+.stage-rail .num { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-family: var(--f-mono); font-size: 12px; font-weight: 600; background: var(--surface); border: 1.5px solid var(--accent); color: var(--accent-ink); flex: none; }
+.stage-rail .line { width: 2px; flex: 1; background: var(--line); margin: 2px 0; }
+.stage:last-child .stage-rail .line { display: none; }
+.stage-body { padding: 2px 0 18px; min-width: 0; }
+.stage-top { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.stage-name { font-family: var(--f-display); font-weight: 700; font-size: 16px; }
+.stage-tag { font-family: var(--f-mono); font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+.stage-tag.host { color: var(--accent-ink); border-color: var(--accent); }
+.stage-note { font-size: 15px; color: var(--muted); margin: 2px 0 6px; }
+.stage .hl { margin: 4px 0 0; }
+.stage .hl pre { font-size: 12.5px; padding: 10px 14px; }
+
+/* Side-by-side comparison figure */
+.cmp { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 720px) { .cmp { grid-template-columns: 1fr 1fr; } }
+.cmp-col { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 16px; }
+.cmp-head { font-family: var(--f-display); font-weight: 700; font-size: 16px; margin: 0; }
+.cmp-sub { font-size: 14px; color: var(--muted); margin: 2px 0 12px; }
+.cmp-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cmp-chain { display: flex; flex-direction: column; align-items: stretch; }
+.cmp-box { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); background: var(--sunken); border-radius: 8px; padding: 8px 10px; font-size: 14px; line-height: 1.35; }
+.cmp-box.ok { border-color: var(--ok); background: var(--ok-soft); }
+.cmp-box.cond { border-color: var(--cond); background: var(--cond-soft); }
+.cmp-name { font-weight: 600; }
+.cmp-name code { background: none; padding: 0; }
+.cmp-note { color: var(--muted); font-size: 13px; }
+.cmp-note code { background: none; padding: 0; }
+.cmp-arrow { text-align: center; color: var(--muted); line-height: 1.2; font-size: 15px; }
+
+/* SVG figures */
+.svgfig { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto; }
+.svgfig svg { display: block; width: 100%; max-width: 760px; min-width: 520px; height: auto; margin: 0 auto; color: var(--fg); font-family: var(--f-mono); }
+.svgfig .box { fill: var(--surface); stroke: currentColor; stroke-width: 1.5; }
+.svgfig .field { fill: var(--sunken); stroke: var(--line); stroke-width: 1; }
+.svgfig .wire { fill: none; stroke: currentColor; stroke-width: 1.8; }
+.svgfig .wire-bad { fill: none; stroke: var(--bad); stroke-width: 1.8; stroke-dasharray: 5 4; }
+.svgfig .ghost { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.svgfig .t { fill: currentColor; font-size: 13px; }
+.svgfig .t-muted { fill: var(--muted); font-size: 12px; }
+.svgfig .t-bad { fill: var(--bad); font-size: 12px; }
+.svgfig .t-head { fill: currentColor; font-size: 13px; font-weight: 600; }
+.svgfig .head-ok { fill: currentColor; }
+.svgfig .head-bad { fill: var(--bad); }
+
+/* Timeline grid (expand / contract) */
+.tl td, .tl th { min-width: 150px; }
+.tl td:first-child, .tl th:first-child { min-width: 110px; }
+.tl .cell-ok { color: var(--ok); }
+.tl .cell-bad { color: var(--bad); }
+
+/* Changes appendix */
+.changes .sec-head h2 { font-size: 22px; }
+.changes p { max-width: 72ch; }
+
+.empty { padding: 40px 0; color: var(--muted); font-size: 17px; }
+.foot { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-block: 24px 40px; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+@media (max-width: 560px) {
+  body { font-size: 16px; }
+  .short p { font-size: 16.5px; }
+  .q h3 { font-size: 20px; }
+  .count { margin-left: 0; }
+}
+
+/* Guide additions */
+.tags { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.tag { display: inline-block; font-family: var(--f-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; white-space: nowrap; line-height: 1.6; }
+.tag-rust { color: var(--ok); background: var(--ok-soft); }
+.tag-linux { color: var(--adv); background: var(--adv-soft); }
+.tag-tool { color: var(--inter); background: var(--inter-soft); }
+.tag-kind { color: var(--muted); background: var(--sunken); }
+.toc a { grid-template-columns: 22px 1fr 8px; }
+.dot-rust { background: var(--ok); } .dot-linux { background: var(--adv); } .dot-tool { background: var(--inter); }
+.sec-intro { margin: 18px 0 4px; }
+.sec-intro > * { max-width: 72ch; }
+.sec-intro > .hl, .sec-intro > figure, .sec-intro > .table-wrap, .sec-intro > .xg { max-width: none; }
+.sec-intro p { margin: 0 0 12px; }
+.sec-intro ul, .sec-intro ol { margin: 0 0 14px; padding-left: 22px; }
+.sec-intro li { margin: 0 0 6px; }
+.view-short .q .details { display: none; }
+.view-short .sec-intro { display: none; }
+@media (max-width: 560px) { .q-head { grid-template-columns: auto 1fr; } .q-head .tags { grid-column: 2; justify-content: flex-start; } }
+.callout { border-left: 3px solid var(--accent); background: var(--surface); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 0 0 14px; }
+.callout p:last-child { margin-bottom: 0; }
+
+/* Annotated timings chart */
+.tchart svg { min-width: 640px; max-width: 860px; }
+.tchart .lane { fill: var(--sunken); }
+.tchart .fe { fill: color-mix(in srgb, var(--c-fn) 50%, var(--surface)); }
+.tchart .cg { fill: color-mix(in srgb, var(--adv) 45%, var(--surface)); }
+.tchart .bs { fill: color-mix(in srgb, var(--inter) 45%, var(--surface)); }
+.tchart .lk { fill: color-mix(in srgb, var(--bad) 45%, var(--surface)); }
+.tchart .crit { fill: none; stroke: var(--bad); stroke-width: 2; }
+.tchart .conc { fill: color-mix(in srgb, var(--ok) 22%, transparent); stroke: var(--ok); stroke-width: 1.5; }
+.tchart .ann { fill: var(--bad); font-size: 12px; font-weight: 600; }
+.tchart .ann-line { stroke: var(--bad); stroke-width: 1.2; fill: none; }
+.tchart .axis { stroke: var(--line); stroke-width: 1; }
+.tchart .lbl { fill: currentColor; font-size: 11.5px; }
+.tchart .lbl-muted { fill: var(--muted); font-size: 11px; }
+.legend-row { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13.5px; color: var(--muted); margin: 10px 0 0; padding: 0; list-style: none; }
+.legend-row li { display: flex; gap: 6px; align-items: center; }
+.sw { width: 14px; height: 10px; border-radius: 2px; display: inline-block; }
+
+/* Decision grid */
+.decide { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); margin: 8px 0 20px; }
+.decide .cell { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.decide .sym { font-family: var(--f-display); font-weight: 700; font-size: 15.5px; margin: 0 0 6px; line-height: 1.3; }
+.decide .look { font-size: 14px; color: var(--muted); margin: 0 0 8px; }
+.decide .fix { font-size: 14.5px; margin: 0; }
+.decide .fix a { font-weight: 600; }
+</style>
+<style>
+.toc .toc-head { display: block; padding: 0; background: none; }
+.toc .toc-head:hover { background: none; color: var(--accent-ink); }
+.toc .toc-head span { display: block; font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px; }
+</style>
+</head>
+<body>
+<div class="masthead gutter">
+  <div class="wrap">
+    <p class="eyebrow">Guide · Memory layout and allocation</p>
+    <h1>Memory in Rust and Linux: one Vec&lt;i32&gt;, end to end</h1>
+    <p class="lede">What happens between <code>v.push(x)</code> and a page of RAM: the <code>Vec</code>'s three words, Rust's allocator, glibc's malloc, the kernel's virtual memory and page faults.
+    Then the tools that show each layer on Linux, and the ones that catch leaks and use-after-free. Every number on this page was measured, not taken from memory.</p>
+    <div class="meta"><span>18 topics · 5 sections</span>
+    <span>Measured on Rust 1.100, glibc 2.40, Linux 6.17, x86-64 (December 2026)</span>
+    <span>Source: <a href="https://github.com/dommyrock/interview-resources/blob/main/memory/rust_memory.md" target="_blank" rel="noopener"><code>rust_memory.md</code></a></span></div>
+    <ul class="legend"><li><span class="tag tag-rust">Rust</span><span>7 · rust language, std or rustc</span></li><li><span class="tag tag-linux">Linux</span><span>5 · the kernel or glibc</span></li><li><span class="tag tag-tool">Tool</span><span>6 · a program or crate you install</span></li></ul>
+  </div>
+</div>
+
+<div class="toolbar gutter" role="search">
+  <div class="wrap">
+    <label class="search" for="q-search">
+      <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="11" y1="11" x2="15" y2="15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <input id="q-search" type="search" placeholder="Search: mmap, page fault, valgrind  ( / )" autocomplete="off" aria-label="Search topics">
+    </label>
+    <div class="seg" role="group" aria-label="Filter by purpose" id="kind-seg">
+      <button type="button" data-v="all" aria-pressed="true">All</button>
+      <button type="button" data-v="concept" aria-pressed="false">How it works</button>
+      <button type="button" data-v="debug" aria-pressed="false">Look at it</button>
+    </div>
+    <div class="seg" role="group" aria-label="Filter by layer" id="avail-seg">
+      <button type="button" data-v="all" aria-pressed="true">Any</button>
+      <button type="button" data-v="rust" aria-pressed="false">Rust</button>
+      <button type="button" data-v="linux" aria-pressed="false">Linux</button>
+      <button type="button" data-v="tool" aria-pressed="false">Tool</button>
+    </div>
+    <div class="seg" role="group" aria-label="What to show" id="view-seg">
+      <button type="button" data-v="full" aria-pressed="true">Full</button>
+      <button type="button" data-v="short" aria-pressed="false" title="Only the 'in short' summaries">Summaries</button>
+    </div>
+    <span class="count" id="match-count" aria-live="polite"></span>
+  </div>
+</div>
+
+<div class="gutter">
+  <div class="wrap layout">
+    <details class="toc" id="toc">
+      <summary>Contents</summary>
+      <nav aria-label="Sections"><ol><li class="toc-sec"><a href="#sec1" class="toc-head"><span>1 · Start here</span></a></li><li class="toc-sec"><a href="#sec2" class="toc-head"><span>2 · How a Vec gets its memory</span></a><ol><li><a href="#t1" data-q="t1"><span class="n">1</span><span>Three words on the stack: pointer, capacity, length</span><span class="dot dot-rust" aria-hidden="true"></span></a></li><li><a href="#t2" data-q="t2"><span class="n">2</span><span>Growth: doubling, realloc and amortised push</span><span class="dot dot-rust" aria-hidden="true"></span></a></li><li><a href="#t3" data-q="t3"><span class="n">3</span><span>Why you can&#x27;t keep &amp;v[0] across a push</span><span class="dot dot-rust" aria-hidden="true"></span></a></li><li><a href="#t4" data-q="t4"><span class="n">4</span><span>The allocator chain: Global, System, malloc</span><span class="dot dot-rust" aria-hidden="true"></span></a></li><li><a href="#t5" data-q="t5"><span class="n">5</span><span>Inside glibc malloc: chunks, arenas, brk and mmap</span><span class="dot dot-linux" aria-hidden="true"></span></a></li><li><a href="#t6" data-q="t6"><span class="n">6</span><span>The process address space</span><span class="dot dot-linux" aria-hidden="true"></span></a></li><li><a href="#t7" data-q="t7"><span class="n">7</span><span>Pages: memory is real only after you write to it</span><span class="dot dot-linux" aria-hidden="true"></span></a></li><li><a href="#t8" data-q="t8"><span class="n">8</span><span>Freeing: drop, free, and giving memory back</span><span class="dot dot-linux" aria-hidden="true"></span></a></li></ol></li><li class="toc-sec"><a href="#sec3" class="toc-head"><span>3 · Look at it from Rust</span></a><ol><li><a href="#t9" data-q="t9"><span class="n">9</span><span>size_of, as_ptr and a logging allocator</span><span class="dot dot-rust" aria-hidden="true"></span></a></li><li><a href="#t10" data-q="t10"><span class="n">10</span><span>dhat-rs: count allocations, and assert on them in tests</span><span class="dot dot-tool" aria-hidden="true"></span></a></li><li><a href="#t11" data-q="t11"><span class="n">11</span><span>rust-gdb: print a Vec in the debugger</span><span class="dot dot-tool" aria-hidden="true"></span></a></li></ol></li><li class="toc-sec"><a href="#sec4" class="toc-head"><span>4 · Look at it from Linux</span></a><ol><li><a href="#t12" data-q="t12"><span class="n">12</span><span>/proc/&lt;pid&gt;: maps, status, smaps_rollup</span><span class="dot dot-linux" aria-hidden="true"></span></a></li><li><a href="#t13" data-q="t13"><span class="n">13</span><span>strace: every brk, mmap, mremap and munmap</span><span class="dot dot-tool" aria-hidden="true"></span></a></li><li><a href="#t14" data-q="t14"><span class="n">14</span><span>perf and time -v: page faults and peak RSS</span><span class="dot dot-tool" aria-hidden="true"></span></a></li></ol></li><li class="toc-sec"><a href="#sec5" class="toc-head"><span>5 · Catch leaks and memory bugs</span></a><ol><li><a href="#t15" data-q="t15"><span class="n">15</span><span>Valgrind memcheck: leaks and invalid reads, no rebuild</span><span class="dot dot-tool" aria-hidden="true"></span></a></li><li><a href="#t16" data-q="t16"><span class="n">16</span><span>massif and heaptrack: heap over time, and who holds the peak</span><span class="dot dot-tool" aria-hidden="true"></span></a></li><li><a href="#t17" data-q="t17"><span class="n">17</span><span>AddressSanitizer: fast checks on a real build</span><span class="dot dot-rust" aria-hidden="true"></span></a></li><li><a href="#t18" data-q="t18"><span class="n">18</span><span>Miri: run tests in an interpreter that knows the rules</span><span class="dot dot-rust" aria-hidden="true"></span></a></li></ol></li></ol></nav>
+    </details>
+    <main id="main">
+      <section class="sec" id="sec1"><div class="sec-head"><span class="sn">01</span><h2>Start here</h2></div><div class="sec-intro"><p>A <code>Vec&lt;i32&gt;</code> is two things in two places. The <code>Vec</code> itself is 24 bytes, usually on the stack: a pointer, a capacity and a length. The elements live in one heap buffer, which the pointer leads to.</p>
+<div class="hl"><pre><span></span><code><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">v</span><span class="p">:</span><span class="w"> </span><span class="nb">Vec</span><span class="o">&lt;</span><span class="kt">i32</span><span class="o">&gt;</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Vec</span><span class="p">::</span><span class="n">with_capacity</span><span class="p">(</span><span class="mi">8</span><span class="p">);</span>
+<span class="n">v</span><span class="p">.</span><span class="n">extend</span><span class="p">([</span><span class="mi">10</span><span class="p">,</span><span class="w"> </span><span class="mi">20</span><span class="p">,</span><span class="w"> </span><span class="mi">30</span><span class="p">,</span><span class="w"> </span><span class="mi">40</span><span class="p">,</span><span class="w"> </span><span class="mi">50</span><span class="p">]);</span>
+<span class="kd">let</span><span class="w"> </span><span class="n">s</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="p">[</span><span class="kt">i32</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">&amp;</span><span class="n">v</span><span class="p">[</span><span class="mi">1</span><span class="o">..</span><span class="mi">3</span><span class="p">];</span>
+</code></pre></div>
+
+<figure class="svgfig"><svg viewBox="0 0 770 340" role="img" aria-labelledby="vl-t vl-d"><title id="vl-t">Memory layout of a Vec of i32 with length 5 and capacity 8</title><desc id="vl-d">On the stack, the Vec is three 8-byte words: a pointer, the capacity 8 and the length 5. The pointer leads to a heap buffer of eight 4-byte slots inside a malloc chunk with an 8-byte header. Five slots hold 10 to 50, three are uninitialised. A slice of elements 1 to 3 is a separate 16-byte fat pointer into the same buffer.</desc><defs><marker id="vl-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><text class="t-head" x="20" y="22">stack · frame of main()</text><rect class="box" x="20" y="34" width="250" height="296" rx="8"/><text class="t" x="36" y="60">v: Vec&lt;i32&gt;</text><rect class="field" x="36" y="70" width="218" height="30" rx="4"/><text class="t-muted" x="46" y="90">ptr</text><text class="t" x="86" y="90">0x5555555bcae0</text><text class="t-muted" x="246" y="90" text-anchor="end">8 B</text><rect class="field" x="36" y="104" width="218" height="30" rx="4"/><text class="t-muted" x="46" y="124">cap</text><text class="t" x="86" y="124">8</text><text class="t-muted" x="246" y="124" text-anchor="end">8 B</text><rect class="field" x="36" y="138" width="218" height="30" rx="4"/><text class="t-muted" x="46" y="158">len</text><text class="t" x="86" y="158">5</text><text class="t-muted" x="246" y="158" text-anchor="end">8 B</text><text class="t-muted" x="36" y="192">= 24 bytes, whatever len is</text><text class="t" x="36" y="226">s: &amp;[i32] = &amp;v[1..3]</text><rect class="field" x="36" y="236" width="218" height="30" rx="4"/><text class="t-muted" x="46" y="256">ptr</text><text class="t" x="86" y="256">0x5555555bcae4</text><text class="t-muted" x="246" y="256" text-anchor="end">8 B</text><rect class="field" x="36" y="270" width="218" height="30" rx="4"/><text class="t-muted" x="46" y="290">len</text><text class="t" x="86" y="290">2</text><text class="t-muted" x="246" y="290" text-anchor="end">8 B</text><text class="t-muted" x="36" y="318">fat pointer: 16 bytes, no cap</text><text class="t-head" x="330" y="22">heap · one malloc chunk</text><rect class="box" x="330" y="34" width="420" height="296" rx="8"/><text class="t" x="566.0" y="62" text-anchor="middle">cap = 8 · 8 × 4 B = 32 B asked from malloc</text><path class="wire" d="M392,78 v-6 H740 v6"/><text class="t" x="500.0" y="100" text-anchor="middle">len = 5 · initialised</text><path class="wire" d="M392,116 v-6 H608 v6"/><rect x="346" y="124" width="40" height="44" rx="3" fill="var(--sunken)" stroke="var(--muted)" stroke-dasharray="3 3"/><text class="t-muted" x="366" y="151" text-anchor="middle" font-size="11">hdr</text><rect x="392" y="124" width="40" height="44" rx="3" fill="var(--accent-soft)" stroke="var(--accent)"/><text class="t" x="412.0" y="154" text-anchor="middle">10</text><text class="t-muted" x="396" y="135" font-size="9">0</text><rect x="436" y="124" width="40" height="44" rx="3" fill="var(--accent-soft)" stroke="var(--accent)"/><text class="t" x="456.0" y="154" text-anchor="middle">20</text><text class="t-muted" x="440" y="135" font-size="9">1</text><rect x="480" y="124" width="40" height="44" rx="3" fill="var(--accent-soft)" stroke="var(--accent)"/><text class="t" x="500.0" y="154" text-anchor="middle">30</text><text class="t-muted" x="484" y="135" font-size="9">2</text><rect x="524" y="124" width="40" height="44" rx="3" fill="var(--accent-soft)" stroke="var(--accent)"/><text class="t" x="544.0" y="154" text-anchor="middle">40</text><text class="t-muted" x="528" y="135" font-size="9">3</text><rect x="568" y="124" width="40" height="44" rx="3" fill="var(--accent-soft)" stroke="var(--accent)"/><text class="t" x="588.0" y="154" text-anchor="middle">50</text><text class="t-muted" x="572" y="135" font-size="9">4</text><rect x="612" y="124" width="40" height="44" rx="3" fill="none" stroke="var(--muted)" stroke-dasharray="4 3"/><text class="t-muted" x="632.0" y="154" text-anchor="middle">?</text><text class="t-muted" x="616" y="135" font-size="9">5</text><rect x="656" y="124" width="40" height="44" rx="3" fill="none" stroke="var(--muted)" stroke-dasharray="4 3"/><text class="t-muted" x="676.0" y="154" text-anchor="middle">?</text><text class="t-muted" x="660" y="135" font-size="9">6</text><rect x="700" y="124" width="40" height="44" rx="3" fill="none" stroke="var(--muted)" stroke-dasharray="4 3"/><text class="t-muted" x="720.0" y="154" text-anchor="middle">?</text><text class="t-muted" x="704" y="135" font-size="9">7</text><text class="t-muted" x="346" y="262">hdr: 8 B chunk size + flags, kept by glibc.</text><text class="t-muted" x="346" y="280">The chunk is 48 B: 32 B asked for, plus the</text><text class="t-muted" x="346" y="298">header, rounded up to 16 B.</text><path class="wire" d="M254,85 H298 V206 H410 V171" marker-end="url(#vl-ah)"/><path class="wire" d="M254,251 H312 V222 H454 V171" marker-end="url(#vl-ah)" stroke-dasharray="2 3"/></svg><figcaption>The <code>Vec</code> owns the buffer; the slice <code>s</code> only borrows two elements of it. Slots past <code>len</code> are allocated but not initialised, and reading them is undefined behaviour. Addresses are from a real run under gdb, where ASLR is off.</figcaption></figure>
+<p>When the buffer is full, the next <code>push</code> has to get a bigger one. That request passes through four layers, and only the last two involve the kernel:</p>
+<figure class="xg"><p class="xg-title">One push that needs more room, layer by layer</p><ol class="stages"><li class="stage"><div class="stage-rail" aria-hidden="true"><span class="num">1</span><span class="line"></span></div><div class="stage-body"><div class="stage-top"><span class="stage-name"><code>v.push(50)</code></span><span class="stage-tag">your code</span></div><p class="stage-note"><code>len == cap</code>, so the Vec has to grow before it can write. Most pushes skip every step below: they write one <code>i32</code> and bump <code>len</code>.</p></div></li><li class="stage"><div class="stage-rail" aria-hidden="true"><span class="num">2</span><span class="line"></span></div><div class="stage-body"><div class="stage-top"><span class="stage-name"><code>RawVec::grow_amortized</code></span><span class="stage-tag">alloc crate</span></div><p class="stage-note">New capacity is <code>max(2 × cap, len + 1, 4)</code>. It calls the global allocator's <code>realloc</code> with the old size and alignment.</p><div class="hl"><pre><code><span class="kd">let</span><span class="w"> </span><span class="n">cap</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">cmp</span><span class="p">::</span><span class="n">max</span><span class="p">(</span><span class="bp">self</span><span class="p">.</span><span class="n">cap</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">required_cap</span><span class="p">);</span>
+<span class="kd">let</span><span class="w"> </span><span class="n">cap</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">cmp</span><span class="p">::</span><span class="n">max</span><span class="p">(</span><span class="n">min_non_zero_cap</span><span class="p">(</span><span class="n">elem_size</span><span class="p">),</span><span class="w"> </span><span class="n">cap</span><span class="p">);</span><span class="w"> </span><span class="c1">// 4 for i32</span>
+</code></pre></div></div></li><li class="stage"><div class="stage-rail" aria-hidden="true"><span class="num">3</span><span class="line"></span></div><div class="stage-body"><div class="stage-top"><span class="stage-name"><code>#[global_allocator]</code></span><span class="stage-tag">std::alloc::System by default</span></div><p class="stage-note">Rust has no malloc of its own. On Linux, <code>System</code> calls libc's <code>malloc</code>, <code>realloc</code> and <code>free</code>. One line swaps in jemalloc or mimalloc instead.</p></div></li><li class="stage"><div class="stage-rail" aria-hidden="true"><span class="num">4</span><span class="line"></span></div><div class="stage-body"><div class="stage-top"><span class="stage-name">glibc <code>realloc</code></span><span class="stage-tag">user space</span></div><p class="stage-note">Usually no syscall. A small request is served from free chunks the process already has: a per-thread cache, then the arena's bins. Only when the arena runs dry does glibc ask the kernel for more. A big request, 128 KiB or more at first, gets its own mapping.</p></div></li><li class="stage"><div class="stage-rail" aria-hidden="true"><span class="num">5</span><span class="line"></span></div><div class="stage-body"><div class="stage-top"><span class="stage-name"><code>brk</code> · <code>mmap</code> · <code>mremap</code></span><span class="stage-tag host">syscall</span></div><p class="stage-note">The kernel reserves a range of virtual addresses: a VMA. No RAM is used yet. These are the calls <code>strace</code> shows.</p><div class="hl"><pre><code>brk(0x56083ec90000)                          # create [heap]: 132 KiB
+mmap(NULL, 266240, PROT_READ|PROT_WRITE, ...) # 256 KiB buffer, own mapping
+mremap(..., 266240, 528384, MREMAP_MAYMOVE)  # double it, no byte copy
+</code></pre></div></div></li><li class="stage"><div class="stage-rail" aria-hidden="true"><span class="num">6</span><span class="line"></span></div><div class="stage-body"><div class="stage-top"><span class="stage-name">First write to each 4 KiB page</span><span class="stage-tag host">page fault</span></div><p class="stage-note">The CPU finds no page-table entry and traps. The kernel takes a zeroed physical page, maps it, and the write runs again. Now RSS is 4 KiB larger. <code>perf</code> counts these faults.</p></div></li></ol><figcaption>Steps 1 to 3 are Rust and run on every growth. Step 4 is glibc and mostly stays in user space. Steps 5 and 6 are the kernel: they are rare, slow, and the only ones the OS can see.</figcaption></figure>
+<h3>Six things to remember</h3>
+<ol>
+<li><strong><code>Vec</code> = pointer + capacity + length, 24 bytes.</strong> The elements are in a separate heap buffer. <code>Vec::new()</code> allocates nothing.</li>
+<li><strong>Growth doubles the capacity.</strong> A push is O(1) on average, but a growing push copies or moves the whole buffer. That move is why the borrow checker forbids a reference into a <code>Vec</code> across a <code>push</code>.</li>
+<li><strong>Rust calls malloc.</strong> The default global allocator on Linux is glibc's <code>malloc</code>, <code>realloc</code> and <code>free</code>. Most calls never reach the kernel.</li>
+<li><strong>The kernel hands out address ranges, not RAM.</strong> <code>brk</code> and <code>mmap</code> only reserve virtual addresses. A physical page arrives on the first write to it, through a page fault.</li>
+<li><strong>Dropping frees, but RSS may stay.</strong> Big buffers go back to the kernel at once with <code>munmap</code>. Small ones go back to glibc's free lists for reuse.</li>
+<li><strong>Each question has its tool.</strong> <code>/proc</code> and <code>strace</code> show the mappings, <code>perf</code> the page faults, heaptrack and massif the heap over time, memcheck, ASan and Miri the bugs.</li>
+</ol>
+<h3>Question → tool</h3>
+<div class="decide"><div class="cell"><p class="sym">How big is my type, and where is its buffer?</p><p class="look">In code: <code>size_of</code>, <code>as_ptr</code>, <code>capacity</code>. Paused: <code>p v</code> in rust-gdb.</p><p class="fix"><b>Use:</b> <a href="#t9">From Rust</a> · <a href="#t11">rust-gdb</a></p></div><div class="cell"><p class="sym">How many allocations does this code make?</p><p class="look">Count them in a test, or profile a whole run.</p><p class="fix"><b>Use:</b> <a href="#t10">dhat-rs</a> · <a href="#t16">heaptrack</a></p></div><div class="cell"><p class="sym">When does the process ask the kernel for memory?</p><p class="look">Every <code>brk</code>, <code>mmap</code>, <code>mremap</code>, <code>munmap</code>.</p><p class="fix"><b>Use:</b> <a href="#t13">strace</a></p></div><div class="cell"><p class="sym">Why is RSS this high? What is mapped?</p><p class="look">Mappings and their resident size, then faults per code path.</p><p class="fix"><b>Use:</b> <a href="#t12">/proc</a> · <a href="#t14">perf, time -v</a></p></div><div class="cell"><p class="sym">Who holds memory at the peak? Is there a leak?</p><p class="look">Heap snapshots over time, with the call stack of each allocation.</p><p class="fix"><b>Use:</b> <a href="#t16">massif, heaptrack</a> · <a href="#t15">memcheck</a></p></div><div class="cell"><p class="sym">Use-after-free or out-of-bounds in unsafe code?</p><p class="look">Miri in tests, ASan on the real binary, memcheck without a rebuild.</p><p class="fix"><b>Use:</b> <a href="#t18">Miri</a> · <a href="#t17">ASan</a> · <a href="#t15">memcheck</a></p></div></div></div></section><section class="sec" id="sec2"><div class="sec-head"><span class="sn">02</span><h2>How a Vec gets its memory</h2></div><article class="q" id="t1" data-kind="concept" data-avail="rust"><header class="q-head"><span class="q-num"><a href="#t1" aria-label="Link to item 1">01</a></span><h3>Three words on the stack: pointer, capacity, length</h3><span class="tags"><span class="tag tag-kind">How it works</span><span class="tag tag-rust" title="Rust language, std or rustc">Rust</span></span></header><div class="short"><p class="short-label">In short</p><p><code>Vec&lt;T&gt;</code> is a struct of three <code>usize</code>-sized fields: a pointer to the heap buffer, the capacity in elements, and the length. It is 24 bytes on a 64-bit target, whatever its length. Slots past <code>len</code> are allocated but not initialised.</p></div><div class="details"><div class="hl"><pre><span></span><code><span class="fm">println!</span><span class="p">(</span><span class="s">&quot;{}&quot;</span><span class="p">,</span><span class="w"> </span><span class="n">size_of</span><span class="p">::</span><span class="o">&lt;</span><span class="nb">Vec</span><span class="o">&lt;</span><span class="kt">i32</span><span class="o">&gt;&gt;</span><span class="p">());</span><span class="w">          </span><span class="c1">// 24</span>
+<span class="fm">println!</span><span class="p">(</span><span class="s">&quot;{}&quot;</span><span class="p">,</span><span class="w"> </span><span class="n">size_of</span><span class="p">::</span><span class="o">&lt;</span><span class="nb">Option</span><span class="o">&lt;</span><span class="nb">Vec</span><span class="o">&lt;</span><span class="kt">i32</span><span class="o">&gt;&gt;&gt;</span><span class="p">());</span><span class="w">  </span><span class="c1">// 24: the pointer is never null, so None uses that bit pattern</span>
+<span class="kd">let</span><span class="w"> </span><span class="n">e</span><span class="p">:</span><span class="w"> </span><span class="nb">Vec</span><span class="o">&lt;</span><span class="kt">i32</span><span class="o">&gt;</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Vec</span><span class="p">::</span><span class="n">new</span><span class="p">();</span>
+<span class="fm">println!</span><span class="p">(</span><span class="s">&quot;{:p} {}&quot;</span><span class="p">,</span><span class="w"> </span><span class="n">e</span><span class="p">.</span><span class="n">as_ptr</span><span class="p">(),</span><span class="w"> </span><span class="n">e</span><span class="p">.</span><span class="n">capacity</span><span class="p">());</span><span class="w">  </span><span class="c1">// 0x4 0: a dangling, aligned pointer, no allocation</span>
+</code></pre></div>
+
+<ul>
+<li>The <code>Vec</code> lives wherever you put it: on the stack as a local, inside another struct, in a <code>Box</code>. Only the elements are always on the heap.</li>
+<li><code>&amp;[i32]</code> and <code>&amp;str</code> are fat pointers: pointer and length, 16 bytes, no capacity. They borrow a buffer and cannot grow it.</li>
+<li><code>Box&lt;[i32]&gt;</code> is pointer and length too. <code>into_boxed_slice()</code> drops the spare capacity, which makes sense for data that stops growing.</li>
+<li><code>vec![1, 2, 3]</code> allocates exactly 3 slots. <code>Vec::new()</code> and <code>vec![]</code> allocate nothing until the first push.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://doc.rust-lang.org/std/vec/struct.Vec.html#guarantees" target="_blank" rel="noopener"><code>Vec</code> guarantees</a></li><li><a href="https://doc.rust-lang.org/nomicon/vec/vec.html" target="_blank" rel="noopener">Nomicon: implementing Vec</a></li></ul></div></article><article class="q" id="t2" data-kind="concept" data-avail="rust"><header class="q-head"><span class="q-num"><a href="#t2" aria-label="Link to item 2">02</a></span><h3>Growth: doubling, <code>realloc</code> and amortised push</h3><span class="tags"><span class="tag tag-kind">How it works</span><span class="tag tag-rust" title="Rust language, std or rustc">Rust</span></span></header><div class="short"><p class="short-label">In short</p><p>When <code>len == cap</code>, <code>push</code> asks for a new capacity of <code>max(2 × cap, len + 1, 4)</code> for an <code>i32</code>, then calls <code>realloc</code>. Doubling makes a push O(1) on average. The cost is a copy at each growth step and up to half the buffer unused. If you know the size, use <code>with_capacity</code>.</p></div><div class="details"><p>The first push allocates room for 4 elements. The minimum is 8 for 1-byte elements, 4 for elements up to 1 KiB and 1 for bigger ones. After that the capacity doubles. A logging global allocator on a <code>Vec&lt;i32&gt;</code> shows each step, output condensed:</p>
+<div class="hl"><pre><span></span><code>alloc        16 B                                     push #1   cap 4
+realloc      16 B -&gt;      32 B  (moved)               push #5   cap 8
+realloc      32 B -&gt;      64 B  (moved)               push #9   cap 16
+...
+realloc  131072 B -&gt;  262144 B                        push #32769  cap 65536
+</code></pre></div>
+
+<figure class="svgfig"><svg viewBox="0 0 770 300" role="img" aria-labelledby="gr-t gr-d"><title id="gr-t">Capacity growth of a Vec of i32 over one million pushes</title><desc id="gr-d">Nineteen growth steps from capacity 4 to 1,048,576, each doubling the buffer from 16 bytes to 4 MiB. The steps up to 128 KiB come from the brk heap. The 256 KiB step gets a new mmap, and the later steps grow that mapping with mremap.</desc><defs><marker id="gr-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><line x1="62" y1="222.0" x2="769" y2="222.0" stroke="var(--line)"/><text class="t-muted" x="58" y="226.0" text-anchor="end" font-size="11">16 B</text><line x1="62" y1="158.0" x2="769" y2="158.0" stroke="var(--line)"/><text class="t-muted" x="58" y="162.0" text-anchor="end" font-size="11">1 KiB</text><line x1="62" y1="94.0" x2="769" y2="94.0" stroke="var(--line)"/><text class="t-muted" x="58" y="98.0" text-anchor="end" font-size="11">64 KiB</text><line x1="62" y1="30.0" x2="769" y2="30.0" stroke="var(--line)"/><text class="t-muted" x="58" y="34.0" text-anchor="end" font-size="11">4 MiB</text><rect x="66" y="222.0" width="30" height="14.0" rx="3" fill="var(--accent)" opacity="0.85"/><text class="t-muted" x="81.0" y="251" text-anchor="middle" font-size="10.5">4</text><rect x="103" y="211.3" width="30" height="24.7" rx="3" fill="var(--accent)" opacity="0.85"/><text class="t-muted" x="118.0" y="251" text-anchor="middle" font-size="10.5">8</text><rect x="140" y="200.7" width="30" height="35.3" rx="3" fill="var(--accent)" opacity="0.85"/><text class="t-muted" x="155.0" y="251" text-anchor="middle" font-size="10.5">16</text><rect x="177" y="190.0" width="30" height="46.0" rx="3" fill="var(--accent)" opacity="0.85"/><text class="t-muted" x="192.0" y="251" text-anchor="middle" font-size="10.5">32</text><rect x="214" y="179.3" width="30" height="56.7" rx="3" fill="var(--accent)" opacity="0.85"/><text class="t-muted" x="229.0" y="251" text-anchor="middle" font-size="10.5">64</text><rect x="251" y="168.7" width="30" height="67.3" rx="3" fill="var(--accent)" opacity="0.85"/><text class="t-muted" x="266.0" y="251" text-anchor="middle" font-size="10.5">128</text><rect x="288" y="158.0" width="30" height="78.0" rx="3" fill="var(--accent)" opacity="0.85"/><text class="t-muted" x="303.0" y="251" text-anchor="middle" font-size="10.5">256</text><rect x="325" y="147.3" width="30" height="88.7" rx="3" fill="var(--accent)" opacity="0.85"/><text class="t-muted" x="340.0" y="251" text-anchor="middle" font-size="10.5">512</text><rect x="362" y="136.7" width="30" height="99.3" rx="3" fill="var(--accent)" opacity="0.85"/><text class="t-muted" x="377.0" y="251" text-anchor="middle" font-size="10.5">1K</text><rect x="399" y="126.0" width="30" height="110.0" rx="3" fill="var(--accent)" opacity="0.85"/><text class="t-muted" x="414.0" y="251" text-anchor="middle" font-size="10.5">2K</text><rect x="436" y="115.3" width="30" height="120.7" rx="3" fill="var(--accent)" opacity="0.85"/><text class="t-muted" x="451.0" y="251" text-anchor="middle" font-size="10.5">4K</text><rect x="473" y="104.7" width="30" height="131.3" rx="3" fill="var(--accent)" opacity="0.85"/><text class="t-muted" x="488.0" y="251" text-anchor="middle" font-size="10.5">8K</text><rect x="510" y="94.0" width="30" height="142.0" rx="3" fill="var(--accent)" opacity="0.85"/><text class="t-muted" x="525.0" y="251" text-anchor="middle" font-size="10.5">16K</text><rect x="547" y="83.3" width="30" height="152.7" rx="3" fill="var(--accent)" opacity="0.85"/><text class="t-muted" x="562.0" y="251" text-anchor="middle" font-size="10.5">32K</text><rect x="584" y="72.7" width="30" height="163.3" rx="3" fill="var(--adv)" opacity="0.85"/><text class="t-muted" x="599.0" y="251" text-anchor="middle" font-size="10.5">64K</text><rect x="621" y="62.0" width="30" height="174.0" rx="3" fill="var(--inter)" opacity="0.85"/><text class="t-muted" x="636.0" y="251" text-anchor="middle" font-size="10.5">128K</text><rect x="658" y="51.3" width="30" height="184.7" rx="3" fill="var(--inter)" opacity="0.85"/><text class="t-muted" x="673.0" y="251" text-anchor="middle" font-size="10.5">256K</text><rect x="695" y="40.7" width="30" height="195.3" rx="3" fill="var(--inter)" opacity="0.85"/><text class="t-muted" x="710.0" y="251" text-anchor="middle" font-size="10.5">512K</text><rect x="732" y="30.0" width="30" height="206.0" rx="3" fill="var(--inter)" opacity="0.85"/><text class="t-muted" x="747.0" y="251" text-anchor="middle" font-size="10.5">1M</text><text class="t-muted" x="417.5" y="270" text-anchor="middle">capacity after each growth step (elements)</text><line x1="580.5" y1="24" x2="580.5" y2="236" stroke="var(--adv)" stroke-dasharray="4 3"/><text class="t" x="572.5" y="34" text-anchor="end" font-size="12">256 KiB: past the mmap threshold,</text><text class="t" x="572.5" y="50" text-anchor="end" font-size="12">the buffer moves to its own mapping</text><rect x="72" y="36" width="12" height="10" rx="2" fill="var(--accent)"/><text class="t-muted" x="90" y="45" font-size="11.5">[heap], grown with brk</text><rect x="72" y="54" width="12" height="10" rx="2" fill="var(--adv)"/><text class="t-muted" x="90" y="63" font-size="11.5">new mmap</text><rect x="72" y="72" width="12" height="10" rx="2" fill="var(--inter)"/><text class="t-muted" x="90" y="81" font-size="11.5">mremap of that mapping</text></svg><figcaption>Measured with <code>strace</code> on 1,000,000 pushes. 19 growth steps; the bytes asked for add up to 8,388,592, about twice the final 4 MiB buffer. The final capacity is 1,048,576, so 48,576 slots (190 KiB) stay unused until <code>shrink_to_fit</code>. With <code>Vec::with_capacity(1_000_000)</code> the same loop does one allocation of 4,000,000 bytes.</figcaption></figure>
+<ul>
+<li><code>realloc</code> sometimes grows the block in place, when the memory after it is free. Otherwise it allocates a new block, copies the bytes and frees the old one. In this run, from 256 KiB on the buffer is its own mapping, and glibc grows it with <code>mremap</code>: the kernel moves page-table entries and copies no bytes.</li>
+<li><code>reserve(n)</code> grows with the same doubling rule. <code>reserve_exact(n)</code> asks for exactly <code>len + n</code>. <code>shrink_to_fit()</code> gives the spare capacity back.</li>
+<li><code>clear()</code> and <code>truncate()</code> set <code>len</code> and keep the buffer. Reusing one <code>Vec</code> in a loop avoids an allocation each time round.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://doc.rust-lang.org/std/vec/struct.Vec.html#method.with_capacity" target="_blank" rel="noopener"><code>Vec::with_capacity</code></a></li><li><a href="https://doc.rust-lang.org/std/vec/struct.Vec.html#method.reserve" target="_blank" rel="noopener"><code>Vec::reserve</code></a></li><li><a href="https://github.com/rust-lang/rust/blob/master/library/alloc/src/raw_vec/mod.rs" target="_blank" rel="noopener"><code>RawVec</code> source</a></li></ul></div></article><article class="q" id="t3" data-kind="concept" data-avail="rust"><header class="q-head"><span class="q-num"><a href="#t3" aria-label="Link to item 3">03</a></span><h3>Why you can't keep <code>&amp;v[0]</code> across a <code>push</code></h3><span class="tags"><span class="tag tag-kind">How it works</span><span class="tag tag-rust" title="Rust language, std or rustc">Rust</span></span></header><div class="short"><p class="short-label">In short</p><p>A push can move the buffer, so any reference into the old buffer would dangle. The borrow checker rejects a shared borrow that is alive during a <code>&amp;mut</code> call like <code>push</code>. With a raw pointer the code compiles, and reading through it is a use-after-free.</p></div><div class="details"><div class="hl"><pre><span></span><code><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">v</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="fm">vec!</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="mi">4</span><span class="p">];</span><span class="w">   </span><span class="c1">// len 4, cap 4: full</span>
+<span class="kd">let</span><span class="w"> </span><span class="n">first</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">&amp;</span><span class="n">v</span><span class="p">[</span><span class="mi">0</span><span class="p">];</span><span class="w">              </span><span class="c1">// shared borrow of the buffer...</span>
+<span class="n">v</span><span class="p">.</span><span class="n">push</span><span class="p">(</span><span class="mi">5</span><span class="p">);</span><span class="w">                      </span><span class="c1">// ...while push needs &amp;mut v and may move the buffer</span>
+<span class="fm">println!</span><span class="p">(</span><span class="s">&quot;{first}&quot;</span><span class="p">);</span><span class="w">            </span><span class="c1">// ...and the borrow is still used here</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>error[E0502]: cannot borrow `v` as mutable because it is also borrowed as immutable
+</code></pre></div>
+
+<p>The same code with <code>let first: *const i32 = &amp;v[0];</code> and <code>unsafe { *first }</code> compiles, runs, and printed <code>1</code> in a normal run: the freed bytes were still there. Valgrind, ASan and Miri all report it as reading freed memory (items 15, 17, 18). This bug class is called iterator invalidation in C++, and safe Rust rules it out at compile time.</p><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html" target="_blank" rel="noopener">Book: references and borrowing</a></li><li><a href="https://doc.rust-lang.org/error_codes/E0502.html" target="_blank" rel="noopener">E0502</a></li></ul></div></article><article class="q" id="t4" data-kind="concept" data-avail="rust"><header class="q-head"><span class="q-num"><a href="#t4" aria-label="Link to item 4">04</a></span><h3>The allocator chain: <code>Global</code>, <code>System</code>, malloc</h3><span class="tags"><span class="tag tag-kind">How it works</span><span class="tag tag-rust" title="Rust language, std or rustc">Rust</span></span></header><div class="short"><p class="short-label">In short</p><p><code>Vec</code> allocates through <code>Global</code>, which forwards to the <code>#[global_allocator]</code> of the binary. Unless you set one, that is <code>std::alloc::System</code>, and on Linux <code>System</code> calls the C library's <code>malloc</code>, <code>realloc</code> and <code>free</code>. Rust has no allocator of its own.</p></div><div class="details"><div class="hl"><pre><span></span><code><span class="c1">// Swap the allocator for the whole binary: one static, no other change.</span>
+<span class="cp">#[global_allocator]</span>
+<span class="k">static</span><span class="w"> </span><span class="n">GLOBAL</span><span class="p">:</span><span class="w"> </span><span class="nc">mimalloc</span><span class="p">::</span><span class="n">MiMalloc</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">mimalloc</span><span class="p">::</span><span class="n">MiMalloc</span><span class="p">;</span><span class="w">   </span><span class="c1">// or tikv_jemallocator::Jemalloc</span>
+</code></pre></div>
+
+<ul>
+<li>An allocation is a <code>Layout</code>: size and alignment. <code>Vec&lt;i32&gt;</code> with capacity 8 asks for 32 bytes, alignment 4.</li>
+<li><code>GlobalAlloc</code> is a small <code>unsafe</code> trait: <code>alloc</code>, <code>dealloc</code>, optional <code>realloc</code>. Wrapping <code>System</code> in your own type is the easiest way to count or log allocations (item 9).</li>
+<li>On out-of-memory, <code>Vec</code> calls <code>handle_alloc_error</code>, which aborts with <code>memory allocation of N bytes failed</code>. <code>try_reserve</code> returns an error instead.</li>
+<li>jemalloc and mimalloc often help multi-threaded services with heavy allocation, mostly through less fragmentation and better per-thread caches. Measure before switching (items 14, 16).</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://doc.rust-lang.org/std/alloc/trait.GlobalAlloc.html" target="_blank" rel="noopener"><code>GlobalAlloc</code></a></li><li><a href="https://doc.rust-lang.org/std/alloc/struct.System.html" target="_blank" rel="noopener"><code>System</code></a></li><li><a href="https://doc.rust-lang.org/std/alloc/struct.Layout.html" target="_blank" rel="noopener"><code>Layout</code></a></li></ul></div></article><article class="q" id="t5" data-kind="concept" data-avail="linux"><header class="q-head"><span class="q-num"><a href="#t5" aria-label="Link to item 5">05</a></span><h3>Inside glibc malloc: chunks, arenas, <code>brk</code> and <code>mmap</code></h3><span class="tags"><span class="tag tag-kind">How it works</span><span class="tag tag-linux" title="The kernel or glibc">Linux</span></span></header><div class="short"><p class="short-label">In short</p><p>glibc keeps a pool of memory it already got from the kernel and carves it into chunks. Each chunk has an 8-byte header and is rounded up to 16 bytes. Small requests come from per-thread caches and free lists, with no syscall. The pool grows with <code>brk</code>. A request of 128 KiB or more gets its own <code>mmap</code>.</p></div><div class="details"><p>What glibc does with a request, simplified:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Request</th>
+<th>Where it comes from</th>
+<th>Syscall</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Small, a free chunk of that size exists</td>
+<td>The thread's cache (tcache), then the arena's bins</td>
+<td>none</td>
+</tr>
+<tr>
+<td>Small, nothing free</td>
+<td>The top of the arena; if that is too small, grow it</td>
+<td><code>brk</code> on the main arena</td>
+</tr>
+<tr>
+<td>128 KiB or more</td>
+<td>A new anonymous mapping, just for this chunk</td>
+<td><code>mmap</code></td>
+</tr>
+<tr>
+<td><code>realloc</code> of an mmapped chunk</td>
+<td>The same mapping, resized</td>
+<td><code>mremap</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><code>malloc(32)</code> returns 40 usable bytes in a 48-byte chunk. With many tiny allocations the header and the rounding add up.</li>
+<li>Each thread gets an arena from a shared set, at most 8 × CPU cores on 64-bit, so threads rarely fight over one lock. <code>MALLOC_ARENA_MAX=2</code> trades speed for less memory in services with many threads.</li>
+<li>The 128 KiB threshold moves. When glibc frees an mmapped chunk, it raises the threshold to that chunk's size, up to 32 MiB. Measured: a 1 MiB <code>Vec</code> came from <code>mmap</code>, was dropped, and the next 1 MiB <code>Vec</code> came from the <code>brk</code> heap.</li>
+<li>Tune with environment variables such as <code>GLIBC_TUNABLES=glibc.malloc.mmap_threshold=65536</code>, or with <code>mallopt</code> from code.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://sourceware.org/glibc/wiki/MallocInternals" target="_blank" rel="noopener">glibc malloc internals</a></li><li><a href="https://man7.org/linux/man-pages/man3/mallopt.3.html" target="_blank" rel="noopener"><code>mallopt(3)</code></a></li><li><a href="https://www.gnu.org/software/libc/manual/html_node/Memory-Allocation-Tunables.html" target="_blank" rel="noopener">glibc tunables</a></li></ul></div></article><article class="q" id="t6" data-kind="concept" data-avail="linux"><header class="q-head"><span class="q-num"><a href="#t6" aria-label="Link to item 6">06</a></span><h3>The process address space</h3><span class="tags"><span class="tag tag-kind">How it works</span><span class="tag tag-linux" title="The kernel or glibc">Linux</span></span></header><div class="short"><p class="short-label">In short</p><p>Every process sees its own virtual address space: the binary at the bottom, the <code>brk</code> heap above it growing up, shared libraries and big mappings near the top growing down, the stack at the very top. Each region is a VMA, one line in <code>/proc/&lt;pid&gt;/maps</code>. Addresses are virtual; the kernel maps them to physical pages.</p></div><div class="details"><figure class="svgfig"><svg viewBox="0 0 770 470" role="img" aria-labelledby="as-t as-d"><title id="as-t">Virtual address space of a Linux process</title><desc id="as-d">From top to bottom: kernel space, the stack growing down, unmapped space, the mmap area with shared libraries and large buffers growing down, more unmapped space, the brk heap growing up, the program binary, and the null page. The Vec struct sits on the stack, a small buffer in the heap and a 1 MiB buffer in its own mapping.</desc><defs><marker id="as-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><defs><pattern id="as-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="var(--line)" stroke-width="3"/></pattern></defs><rect x="160" y="16" width="260" height="34" fill="url(#as-hatch)" stroke="var(--line)"/><text class="t-head" x="172" y="36">kernel</text><text class="t-muted" x="172" y="54" font-size="11">not mapped for user code</text><rect x="160" y="66" width="260" height="56" fill="var(--sunken)" stroke="currentColor" stroke-width="1.2"/><text class="t-head" x="172" y="86">stack</text><text class="t-muted" x="172" y="104" font-size="11">grows down</text><rect x="160" y="122" width="260" height="40" fill="none" stroke="var(--line)" stroke-dasharray="3 4"/><text class="t-muted" x="172" y="146.0" font-size="11">unmapped</text><rect x="160" y="162" width="260" height="96" fill="var(--sunken)" stroke="currentColor" stroke-width="1.2"/><text class="t-head" x="172" y="182">mmap area</text><text class="t-muted" x="172" y="200" font-size="11">libraries, big buffers; grows down</text><rect x="160" y="258" width="260" height="56" fill="none" stroke="var(--line)" stroke-dasharray="3 4"/><text class="t-muted" x="172" y="290.0" font-size="11">unmapped: most of the 128 TiB</text><rect x="160" y="314" width="260" height="52" fill="var(--sunken)" stroke="currentColor" stroke-width="1.2"/><text class="t-head" x="172" y="334">[heap]</text><text class="t-muted" x="172" y="352" font-size="11">grows up with brk</text><rect x="160" y="366" width="260" height="60" fill="var(--sunken)" stroke="currentColor" stroke-width="1.2"/><text class="t-head" x="172" y="386">binary</text><text class="t-muted" x="172" y="404" font-size="11">.text  .rodata  .data  .bss</text><rect x="160" y="426" width="260" height="24" fill="none" stroke="var(--line)" stroke-dasharray="3 4"/><text class="t-muted" x="172" y="442.0" font-size="11">null page, never mapped</text><text class="t-muted" x="150" y="92" text-anchor="end" font-size="11">0x7ffffffdd000</text><text class="t-muted" x="150" y="106" text-anchor="end" font-size="10.5">[stack] starts</text><text class="t-muted" x="150" y="208" text-anchor="end" font-size="11">0x7ffff7d84000</text><text class="t-muted" x="150" y="222" text-anchor="end" font-size="10.5">libc.so starts</text><text class="t-muted" x="150" y="338" text-anchor="end" font-size="11">0x5555555bc000</text><text class="t-muted" x="150" y="352" text-anchor="end" font-size="10.5">[heap] starts</text><text class="t-muted" x="150" y="394" text-anchor="end" font-size="11">0x555555554000</text><text class="t-muted" x="150" y="408" text-anchor="end" font-size="10.5">binary starts</text><text class="t-muted" x="150" y="458" text-anchor="end" font-size="11">0x0</text><text class="t-muted" x="150" y="30" text-anchor="end" font-size="11">high addresses</text><path class="wire" d="M384,80 v24" marker-end="url(#as-ah)"/><path class="wire" d="M384,214 v24" marker-end="url(#as-ah)"/><path class="wire" d="M384,360 v-24" marker-end="url(#as-ah)"/><line x1="424" y1="100" x2="446" y2="100" stroke="var(--accent)" stroke-width="1.5"/><circle cx="418" cy="100" r="4" fill="var(--accent)"/><text class="t" x="452" y="98" font-size="12">v: Vec&lt;i32&gt;, the 24-byte struct</text><text class="t-muted" x="452" y="114" font-size="11">&v = 0x7fffffffc908</text><line x1="424" y1="238" x2="446" y2="238" stroke="var(--accent)" stroke-width="1.5"/><circle cx="418" cy="238" r="4" fill="var(--accent)"/><text class="t" x="452" y="236" font-size="12">a 1 MiB buffer, with_capacity(262_144)</text><text class="t-muted" x="452" y="252" font-size="11">its own anonymous mapping</text><line x1="424" y1="340" x2="446" y2="340" stroke="var(--accent)" stroke-width="1.5"/><circle cx="418" cy="340" r="4" fill="var(--accent)"/><text class="t" x="452" y="338" font-size="12">the 32-byte buffer of v, cap 8</text><text class="t-muted" x="452" y="354" font-size="11">v.as_ptr() = 0x5555555bcae0</text></svg><figcaption>Not to scale: the gaps are terabytes, the segments megabytes. Addresses are from <code>info proc mappings</code> in gdb, where ASLR is off; in a normal run every region starts at a random offset. Each region is a VMA, one line of <code>/proc/&lt;pid&gt;/maps</code>.</figcaption></figure>
+<ul>
+<li>The <code>Vec</code> struct is on the stack of <code>main</code>. Its 32-byte buffer is in <code>[heap]</code>. A 1 MiB buffer has its own unnamed <code>rw-p</code> mapping in the mmap area.</li>
+<li>The main thread's stack size limit comes from <code>ulimit -s</code>, 8 MiB by default on most distributions. Threads from <code>std::thread::spawn</code> get 2 MiB unless you set <code>Builder::stack_size</code> or <code>RUST_MIN_STACK</code>. A guard page below each stack turns an overflow into <code>SIGSEGV</code>, which Rust reports as <code>thread 'main' has overflowed its stack</code>.</li>
+<li>ASLR puts each region at a random offset on every run. gdb turns ASLR off, which is why its addresses look tidy.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://man7.org/linux/man-pages/man5/proc_pid_maps.5.html" target="_blank" rel="noopener"><code>proc_pid_maps(5)</code></a></li><li><a href="https://doc.rust-lang.org/std/thread/index.html#stack-size" target="_blank" rel="noopener"><code>std::thread</code> stack size</a></li></ul></div></article><article class="q" id="t7" data-kind="concept" data-avail="linux"><header class="q-head"><span class="q-num"><a href="#t7" aria-label="Link to item 7">07</a></span><h3>Pages: memory is real only after you write to it</h3><span class="tags"><span class="tag tag-kind">How it works</span><span class="tag tag-linux" title="The kernel or glibc">Linux</span></span></header><div class="short"><p class="short-label">In short</p><p><code>mmap</code> and <code>brk</code> reserve virtual addresses and nothing else. The first write to each 4 KiB page causes a minor page fault, and the kernel maps a zeroed physical page there. RSS counts resident pages, so it grows with what you touch, not with what you allocate.</p></div><div class="details"><p>A <code>Vec&lt;i32&gt;</code> with capacity 262,144 (1 MiB), measured in <code>/proc/self/status</code>:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Moment</th>
+<th>VmSize</th>
+<th>VmRSS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>after <code>with_capacity</code></td>
+<td>4,136 kB</td>
+<td>2,184 kB</td>
+</tr>
+<tr>
+<td>after writing every element</td>
+<td>4,136 kB</td>
+<td>3,208 kB (+1,024)</td>
+</tr>
+<tr>
+<td>after <code>drop</code></td>
+<td>3,108 kB</td>
+<td>2,180 kB</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><code>Vec::&lt;i32&gt;::with_capacity(4 &lt;&lt; 30)</code>, 16 GiB, succeeded on a 30 GiB machine with RSS at 2 MB. Linux overcommits by default (<code>vm.overcommit_memory = 0</code>): it refuses only requests that obviously cannot fit, like 149 GiB here, which aborted with <code>memory allocation of 160000000000 bytes failed</code>.</li>
+<li>Overcommit moves the failure. The allocation succeeds, and if RAM really runs out later, the OOM killer ends a process with <code>SIGKILL</code>. Rust gets no error to handle.</li>
+<li>VSZ or VmSize is everything mapped. RSS is what is in RAM now. For "how much memory does my service use", look at RSS, or better at the anonymous part of it (item 12).</li>
+<li>Transparent huge pages can back a large, aligned anonymous region with 2 MiB pages: fewer faults and TLB misses, sometimes more RSS. On this machine THP was set to <code>madvise</code>, so the Vec buffers used 4 KiB pages.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://man7.org/linux/man-pages/man2/mmap.2.html" target="_blank" rel="noopener"><code>mmap(2)</code></a></li><li><a href="https://www.kernel.org/doc/html/latest/mm/overcommit-accounting.html" target="_blank" rel="noopener">Overcommit accounting</a></li><li><a href="https://www.kernel.org/doc/html/latest/admin-guide/mm/transhuge.html" target="_blank" rel="noopener">Transparent huge pages</a></li></ul></div></article><article class="q" id="t8" data-kind="concept" data-avail="linux"><header class="q-head"><span class="q-num"><a href="#t8" aria-label="Link to item 8">08</a></span><h3>Freeing: drop, <code>free</code>, and giving memory back</h3><span class="tags"><span class="tag tag-kind">How it works</span><span class="tag tag-linux" title="The kernel or glibc">Linux</span></span></header><div class="short"><p class="short-label">In short</p><p>When the <code>Vec</code> goes out of scope, <code>Drop</code> drops the elements, then frees the buffer. glibc returns an mmapped chunk to the kernel at once with <code>munmap</code>. A small chunk goes back to glibc's free lists for the next <code>malloc</code>, so RSS often stays flat after a big drop of many small objects.</p></div><div class="details"><ul>
+<li><code>strace</code> shows the end of the 1,000,000-push run: <code>munmap(0x7f37d8b7f000, 4198400) = 0</code> right after the last use. The 4 MiB buffer was its own mapping.</li>
+<li>The <code>brk</code> heap shrinks only from the top, when more than 128 KiB is free there (<code>M_TRIM_THRESHOLD</code>). One live chunk near the top pins everything below it. That is heap fragmentation, and it is the usual reason a long-running service never drops back to its starting RSS.</li>
+<li><code>malloc_trim(0)</code> asks glibc to give back free pages anywhere in the heap. jemalloc and mimalloc return memory on their own schedule, which is one reason services switch to them.</li>
+<li>A leak in Rust is safe but real: <code>mem::forget</code>, <code>Box::leak</code>, or an <code>Rc</code> cycle. The tools in section 5 find them.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://doc.rust-lang.org/std/ops/trait.Drop.html" target="_blank" rel="noopener"><code>Drop</code></a></li><li><a href="https://man7.org/linux/man-pages/man3/malloc_trim.3.html" target="_blank" rel="noopener"><code>malloc_trim(3)</code></a></li><li><a href="https://doc.rust-lang.org/std/boxed/struct.Box.html#method.leak" target="_blank" rel="noopener"><code>Box::leak</code></a></li></ul></div></article></section><section class="sec" id="sec3"><div class="sec-head"><span class="sn">03</span><h2>Look at it from Rust</h2></div><article class="q" id="t9" data-kind="debug" data-avail="rust"><header class="q-head"><span class="q-num"><a href="#t9" aria-label="Link to item 9">09</a></span><h3><code>size_of</code>, <code>as_ptr</code> and a logging allocator</h3><span class="tags"><span class="tag tag-kind">Look at it</span><span class="tag tag-rust" title="Rust language, std or rustc">Rust</span></span></header><div class="short"><p class="short-label">In short</p><p>For a quick look, print <code>size_of</code>, <code>as_ptr()</code>, <code>len()</code> and <code>capacity()</code>. To see every allocation of a run, wrap <code>System</code> in your own <code>GlobalAlloc</code> that logs or counts, and make it the <code>#[global_allocator]</code>.</p></div><div class="details"><div class="hl"><pre><span></span><code><span class="k">use</span><span class="w"> </span><span class="n">std</span><span class="p">::</span><span class="n">alloc</span><span class="p">::{</span><span class="n">GlobalAlloc</span><span class="p">,</span><span class="w"> </span><span class="n">Layout</span><span class="p">,</span><span class="w"> </span><span class="n">System</span><span class="p">};</span>
+<span class="k">use</span><span class="w"> </span><span class="n">std</span><span class="p">::</span><span class="n">sync</span><span class="p">::</span><span class="n">atomic</span><span class="p">::{</span><span class="n">AtomicUsize</span><span class="p">,</span><span class="w"> </span><span class="n">Ordering</span><span class="p">::</span><span class="n">Relaxed</span><span class="p">};</span>
+
+<span class="k">struct</span><span class="w"> </span><span class="nc">Counting</span><span class="p">;</span>
+<span class="k">static</span><span class="w"> </span><span class="n">ALLOCS</span><span class="p">:</span><span class="w"> </span><span class="nc">AtomicUsize</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">AtomicUsize</span><span class="p">::</span><span class="n">new</span><span class="p">(</span><span class="mi">0</span><span class="p">);</span>
+
+<span class="k">unsafe</span><span class="w"> </span><span class="k">impl</span><span class="w"> </span><span class="n">GlobalAlloc</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">Counting</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">unsafe</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">alloc</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">,</span><span class="w"> </span><span class="n">l</span><span class="p">:</span><span class="w"> </span><span class="nc">Layout</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="o">*</span><span class="k">mut</span><span class="w"> </span><span class="kt">u8</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">ALLOCS</span><span class="p">.</span><span class="n">fetch_add</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="n">Relaxed</span><span class="p">);</span>
+<span class="w">        </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">System</span><span class="p">.</span><span class="n">alloc</span><span class="p">(</span><span class="n">l</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">unsafe</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">dealloc</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">,</span><span class="w"> </span><span class="n">p</span><span class="p">:</span><span class="w"> </span><span class="o">*</span><span class="k">mut</span><span class="w"> </span><span class="kt">u8</span><span class="p">,</span><span class="w"> </span><span class="n">l</span><span class="p">:</span><span class="w"> </span><span class="nc">Layout</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">System</span><span class="p">.</span><span class="n">dealloc</span><span class="p">(</span><span class="n">p</span><span class="p">,</span><span class="w"> </span><span class="n">l</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">unsafe</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">realloc</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">,</span><span class="w"> </span><span class="n">p</span><span class="p">:</span><span class="w"> </span><span class="o">*</span><span class="k">mut</span><span class="w"> </span><span class="kt">u8</span><span class="p">,</span><span class="w"> </span><span class="n">l</span><span class="p">:</span><span class="w"> </span><span class="nc">Layout</span><span class="p">,</span><span class="w"> </span><span class="n">new</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="o">*</span><span class="k">mut</span><span class="w"> </span><span class="kt">u8</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">ALLOCS</span><span class="p">.</span><span class="n">fetch_add</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="n">Relaxed</span><span class="p">);</span>
+<span class="w">        </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">System</span><span class="p">.</span><span class="n">realloc</span><span class="p">(</span><span class="n">p</span><span class="p">,</span><span class="w"> </span><span class="n">l</span><span class="p">,</span><span class="w"> </span><span class="n">new</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+
+<span class="cp">#[global_allocator]</span>
+<span class="k">static</span><span class="w"> </span><span class="n">GLOBAL</span><span class="p">:</span><span class="w"> </span><span class="nc">Counting</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Counting</span><span class="p">;</span>
+</code></pre></div>
+
+<ul>
+<li>Don't allocate inside the allocator. <code>println!</code> and <code>format!</code> can allocate and recurse until the stack overflows: the first version of this guide's logger did exactly that. Switch logging off while you format.</li>
+<li><code>std::mem::size_of_val(&amp;x)</code> gives the size of a value, <code>align_of::&lt;T&gt;()</code> its alignment. To see a type's field layout, use <code>-Zprint-type-sizes</code> on nightly.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://doc.rust-lang.org/std/alloc/trait.GlobalAlloc.html" target="_blank" rel="noopener"><code>GlobalAlloc</code></a></li><li><a href="https://doc.rust-lang.org/std/mem/fn.size_of.html" target="_blank" rel="noopener"><code>size_of</code></a></li><li><a href="https://doc.rust-lang.org/reference/type-layout.html" target="_blank" rel="noopener">Type layout</a></li></ul></div></article><article class="q" id="t10" data-kind="debug" data-avail="tool"><header class="q-head"><span class="q-num"><a href="#t10" aria-label="Link to item 10">10</a></span><h3>dhat-rs: count allocations, and assert on them in tests</h3><span class="tags"><span class="tag tag-kind">Look at it</span><span class="tag tag-tool" title="A program or crate you install">Tool</span></span></header><div class="short"><p class="short-label">In short</p><p>The <code>dhat</code> crate is a global allocator that records every allocation with its backtrace. It writes a profile you open in DHAT's viewer, and <code>HeapStats</code> lets a test assert how many allocations a function makes. No valgrind needed, and it works on any OS.</p></div><div class="details"><div class="hl"><pre><span></span><code><span class="cp">#[global_allocator]</span>
+<span class="k">static</span><span class="w"> </span><span class="n">ALLOC</span><span class="p">:</span><span class="w"> </span><span class="nc">dhat</span><span class="p">::</span><span class="n">Alloc</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">dhat</span><span class="p">::</span><span class="n">Alloc</span><span class="p">;</span>
+
+<span class="k">fn</span><span class="w"> </span><span class="nf">main</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">_profiler</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">dhat</span><span class="p">::</span><span class="n">Profiler</span><span class="p">::</span><span class="n">new_heap</span><span class="p">();</span><span class="w">     </span><span class="c1">// writes dhat-heap.json when dropped</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">v</span><span class="p">:</span><span class="w"> </span><span class="nb">Vec</span><span class="o">&lt;</span><span class="kt">i32</span><span class="o">&gt;</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Vec</span><span class="p">::</span><span class="n">new</span><span class="p">();</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="mi">0</span><span class="o">..</span><span class="mi">1_000_000</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">v</span><span class="p">.</span><span class="n">push</span><span class="p">(</span><span class="n">i</span><span class="p">);</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">s</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">dhat</span><span class="p">::</span><span class="n">HeapStats</span><span class="p">::</span><span class="n">get</span><span class="p">();</span>
+<span class="w">    </span><span class="fm">println!</span><span class="p">(</span><span class="s">&quot;{} blocks, {} bytes&quot;</span><span class="p">,</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">total_blocks</span><span class="p">,</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">total_bytes</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>Measured for 1,000,000 pushes: 19 blocks, 8,388,592 bytes in total, 4,194,304 at the peak. With <code>Vec::with_capacity(1_000_000)</code> first: 1 block, 4,000,000 bytes. dhat counts each <code>realloc</code> as a new block, so the block count equals the number of growth steps.</p>
+<ul>
+<li><code>Profiler::builder().testing().build()</code> plus <code>dhat::assert_eq!</code> turns this into a regression test: "parsing this input makes at most 3 allocations".</li>
+<li>Open <code>dhat-heap.json</code> in the DHAT viewer (<code>dh_view.html</code>, shipped with valgrind and online) to sort call sites by bytes, blocks or lifetime.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://docs.rs/dhat" target="_blank" rel="noopener">dhat crate</a></li><li><a href="https://nnethercote.github.io/dh_view/dh_view.html" target="_blank" rel="noopener">DHAT viewer</a></li></ul></div></article><article class="q" id="t11" data-kind="debug" data-avail="tool"><header class="q-head"><span class="q-num"><a href="#t11" aria-label="Link to item 11">11</a></span><h3>rust-gdb: print a Vec in the debugger</h3><span class="tags"><span class="tag tag-kind">Look at it</span><span class="tag tag-tool" title="A program or crate you install">Tool</span></span></header><div class="short"><p class="short-label">In short</p><p><code>rust-gdb</code> is gdb with Rust's pretty printers loaded. <code>p v</code> shows a <code>Vec</code>'s length and elements, <code>p s</code> a slice, and <code>info proc mappings</code> the address space of the paused process. Build with debug info: the dev profile has it.</p></div><div class="details"><div class="hl"><pre><span></span><code>$ rust-gdb -q target/debug/memlab
+(gdb) break main.rs:89
+(gdb) run layout
+(gdb) p v
+$1 = Vec(size=5) = {10, 20, 30, 40, 50}
+(gdb) p s
+$2 = &amp;[i32](size=2) = {20, 30}
+(gdb) p sizeof(v)
+$3 = 24
+(gdb) info proc mappings
+0x00005555555bc000 0x00005555555dd000 0x21000  0x0  rw-p  [heap]
+0x00007ffffffdd000 0x00007ffffffff000 0x22000  0x0  rw-p  [stack]
+</code></pre></div>
+
+<ul>
+<li>The printers hide the internal fields. They are <code>v.buf.inner.ptr</code> and similar, and they change between Rust versions, so script against <code>p v</code>, not against the field path.</li>
+<li><code>rust-lldb</code> does the same for lldb. On a core dump, <code>gdb -c core binary</code> gives you the same view after a crash.</li>
+<li><code>watch -l v.len</code> stops each time the length changes. That finds who writes to a value when you don't know the code path.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://rustc-dev-guide.rust-lang.org/debugging-support-in-rustc.html" target="_blank" rel="noopener">rustc book: debugging</a></li><li><a href="https://sourceware.org/gdb/current/onlinedocs/gdb.html/Rust.html" target="_blank" rel="noopener">gdb: Rust</a></li></ul></div></article></section><section class="sec" id="sec4"><div class="sec-head"><span class="sn">04</span><h2>Look at it from Linux</h2></div><article class="q" id="t12" data-kind="debug" data-avail="linux"><header class="q-head"><span class="q-num"><a href="#t12" aria-label="Link to item 12">12</a></span><h3><code>/proc/&lt;pid&gt;</code>: maps, status, smaps_rollup</h3><span class="tags"><span class="tag tag-kind">Look at it</span><span class="tag tag-linux" title="The kernel or glibc">Linux</span></span></header><div class="short"><p class="short-label">In short</p><p>The kernel describes every process under <code>/proc/&lt;pid&gt;</code>. <code>maps</code> lists the mappings, <code>status</code> has VmSize, VmRSS and the peak VmHWM, and <code>smaps_rollup</code> splits RSS into anonymous memory and file-backed pages. <code>pmap -x &lt;pid&gt;</code> prints the same per mapping. A program can read <code>/proc/self/...</code> about itself.</p></div><div class="details"><p>A process that reserved 100 MB for a <code>Vec&lt;i32&gt;</code> and wrote half of it:</p>
+<div class="hl"><pre><span></span><code>$ grep -E &#39;^(VmSize|VmRSS|VmHWM|RssAnon)&#39; /proc/$PID/status
+VmSize:   100768 kB
+VmHWM:     50944 kB
+VmRSS:     50944 kB
+RssAnon:   48956 kB
+
+$ pmap -x $PID | sort -k3 -n -r | head -3
+total kB          100772   50944   49272
+00007fb066f73000   97672   48840   48840 rw---   [ anon ]
+00007fb06ced6000    1468    1052       0 r-x-- libc.so.6
+</code></pre></div>
+
+<ul>
+<li>The largest <code>[ anon ]</code> mapping is the <code>Vec</code> buffer: 97 MB mapped, 48 MB resident. Exactly the half that was written.</li>
+<li><code>RssAnon</code> is the memory your process owns. <code>RssFile</code> is mostly shared library code, which other processes share and the kernel can drop and reload.</li>
+<li>In containers, the cgroup counts too: <code>/sys/fs/cgroup/memory.current</code> and <code>memory.stat</code>. The OOM killer acts on the cgroup's limit, not on the host's free RAM.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://man7.org/linux/man-pages/man5/proc_pid_status.5.html" target="_blank" rel="noopener"><code>proc_pid_status(5)</code></a></li><li><a href="https://man7.org/linux/man-pages/man5/proc_pid_smaps.5.html" target="_blank" rel="noopener"><code>proc_pid_smaps(5)</code></a></li><li><a href="https://man7.org/linux/man-pages/man1/pmap.1.html" target="_blank" rel="noopener"><code>pmap(1)</code></a></li></ul></div></article><article class="q" id="t13" data-kind="debug" data-avail="tool"><header class="q-head"><span class="q-num"><a href="#t13" aria-label="Link to item 13">13</a></span><h3>strace: every <code>brk</code>, <code>mmap</code>, <code>mremap</code> and <code>munmap</code></h3><span class="tags"><span class="tag tag-kind">Look at it</span><span class="tag tag-tool" title="A program or crate you install">Tool</span></span></header><div class="short"><p class="short-label">In short</p><p><code>strace -e trace=memory</code> (or a list such as <code>brk,mmap,mremap,munmap</code>) prints each memory syscall with its size and result. It shows when the process goes to the kernel for memory, and nothing about the many mallocs that don't.</p></div><div class="details"><p>1,000,000 pushes onto an empty <code>Vec&lt;i32&gt;</code>, startup lines cut:</p>
+<div class="hl"><pre><span></span><code>$ strace -e trace=brk,mmap,mremap,munmap ./memlab push 1000000
+brk(NULL)                               = 0x557fe15e8000
+brk(0x557fe1609000)                     = 0x557fe1609000   # heap: 132 KiB, holds the first 14 growth steps
+mmap(NULL, 266240, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7f37d9303000   # 256 KiB step
+mremap(0x7f37d9303000, 266240, 528384, MREMAP_MAYMOVE) = 0x7f37d9282000
+mremap(0x7f37d9282000, 528384, 1052672, MREMAP_MAYMOVE) = 0x7f37d9181000
+mremap(0x7f37d9181000, 1052672, 2101248, MREMAP_MAYMOVE) = 0x7f37d8f80000
+mremap(0x7f37d8f80000, 2101248, 4198400, MREMAP_MAYMOVE) = 0x7f37d8b7f000
+len 1000000 cap 1048576
+munmap(0x7f37d8b7f000, 4198400)         = 0                # drop(v)
+</code></pre></div>
+
+<ul>
+<li>19 growth steps, 6 syscalls to grow. Each mapping is 4 KiB bigger than the buffer: glibc's chunk header, rounded up to a page.</li>
+<li><code>strace -f</code> follows threads, <code>-k</code> prints a stack trace per call, and <code>-c</code> gives a summary table. strace slows syscalls down a lot; use it to understand, not to time.</li>
+<li><code>ltrace -e malloc+realloc+free</code> traces the library calls themselves, but it misses calls inside libc and is fragile on modern binaries. dhat or heaptrack are more reliable.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://man7.org/linux/man-pages/man1/strace.1.html" target="_blank" rel="noopener"><code>strace(1)</code></a></li><li><a href="https://man7.org/linux/man-pages/man2/mremap.2.html" target="_blank" rel="noopener"><code>mremap(2)</code></a></li></ul></div></article><article class="q" id="t14" data-kind="debug" data-avail="tool"><header class="q-head"><span class="q-num"><a href="#t14" aria-label="Link to item 14">14</a></span><h3>perf and <code>time -v</code>: page faults and peak RSS</h3><span class="tags"><span class="tag tag-kind">Look at it</span><span class="tag tag-tool" title="A program or crate you install">Tool</span></span></header><div class="short"><p class="short-label">In short</p><p><code>perf stat -e page-faults</code> counts how many pages the run touched for the first time; <code>/usr/bin/time -v</code> prints the same count and the peak RSS. <code>perf record -e page-faults -g</code> shows which code took the faults. Expect about one minor fault per 4 KiB written.</p></div><div class="details"><div class="hl"><pre><span></span><code>$ perf stat -e page-faults,minor-faults,major-faults ./memlab push 1000000
+     1,083      page-faults:u
+     1,083      minor-faults:u
+         0      major-faults:u
+
+$ /usr/bin/time -v ./memlab push 10000000 2&gt;&amp;1 | grep -E &#39;Maximum resident|Minor&#39;
+     Maximum resident set size (kbytes): 40812
+     Minor (reclaiming a frame) page faults: 9887
+</code></pre></div>
+
+<p>The numbers add up. 1,000,000 × 4 bytes is 977 pages, and a run with 10 pushes takes 71 faults, so about 1,048 is expected; glibc and the growth steps take the rest. 10,000,000 elements is 40 MB, which shows up as about 9,900 faults and 41 MB peak RSS. The capacity is 64 MiB, but untouched pages cost nothing. <code>mremap</code> moved the written pages without faulting them again.</p>
+<div class="hl"><pre><span></span><code>$ perf record -e page-faults -g ./memlab push 10000000 &amp;&amp; perf report --stdio --no-children
+    98.51%  memlab  memlab                [.] memlab::main             # the push loop, writing new pages
+     1.26%  memlab  ld-linux-x86-64.so.2  [.] _dl_map_object_from_fd   # the loader mapping libraries at startup
+</code></pre></div>
+
+<ul>
+<li><code>perf stat -e cache-misses,cycles,instructions</code> measures what memory access costs: 10,000,000 pushes ran at 2.6 instructions per cycle with 8,785 cache misses for 40 MB written. Sequential writes are what the hardware prefetcher handles best.</li>
+<li>With <code>kernel.perf_event_paranoid = 2</code>, the default on many distributions, an unprivileged user can count events in their own processes (the <code>:u</code> suffix) but cannot profile the kernel.</li>
+<li>Major faults need disk I/O: swap or a file mapping. On an anonymous <code>Vec</code> buffer they mean the machine is swapping.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://man7.org/linux/man-pages/man1/perf-stat.1.html" target="_blank" rel="noopener"><code>perf-stat(1)</code></a></li><li><a href="https://perfwiki.github.io/main/" target="_blank" rel="noopener">perf wiki</a></li><li><a href="https://man7.org/linux/man-pages/man1/time.1.html" target="_blank" rel="noopener"><code>time(1)</code></a></li></ul></div></article></section><section class="sec" id="sec5"><div class="sec-head"><span class="sn">05</span><h2>Catch leaks and memory bugs</h2></div><article class="q" id="t15" data-kind="debug" data-avail="tool"><header class="q-head"><span class="q-num"><a href="#t15" aria-label="Link to item 15">15</a></span><h3>Valgrind memcheck: leaks and invalid reads, no rebuild</h3><span class="tags"><span class="tag tag-kind">Look at it</span><span class="tag tag-tool" title="A program or crate you install">Tool</span></span></header><div class="short"><p class="short-label">In short</p><p><code>valgrind ./binary</code> runs the program on a simulated CPU and checks every memory access. It reports reads of freed or uninitialised memory and, at exit, every block nobody freed, each with the stack that allocated it. It needs no rebuild, but the program runs 10 to 50 times slower. Use a build with debug info so the stacks have line numbers.</p></div><div class="details"><div class="hl"><pre><span></span><code>$ valgrind --leak-check=full ./memlab leak 1000     # vec![1; 1000] passed to mem::forget
+==10== 4,000 bytes in 1 blocks are definitely lost in loss record 3 of 3
+==10==    by 0x4017A1F: memlab::main (main.rs:157)
+==10== LEAK SUMMARY:
+==10==    definitely lost: 4,000 bytes in 1 blocks
+==10==    still reachable: 548 bytes in 2 blocks
+</code></pre></div>
+
+<p>On the use-after-free from item 3 (<code>cargo run --bin uaf</code>), memcheck reports <code>Invalid read of size 4 at uaf::main (uaf.rs:6)</code>. It adds that the address is inside a 16-byte block freed by <code>realloc</code>, called from the <code>push</code> on line 5.</p>
+<ul>
+<li>"Still reachable" at exit is normal for Rust: statics and the stdout buffer are never freed. Look at "definitely lost".</li>
+<li>The heap summary also counts calls: <code>total heap usage: 37 allocs, 35 frees, 8,392,416 bytes allocated</code> for the 1,000,000 pushes. Valgrind counts each <code>realloc</code> as an alloc and a free.</li>
+<li>Memcheck watches <code>malloc</code> and <code>free</code>. A binary with jemalloc or mimalloc as its global allocator hides most of its heap from it, and an ASan build can't run under valgrind at all. Valgrind is mostly a Linux tool; macOS support lags and Windows has none.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://valgrind.org/docs/manual/mc-manual.html" target="_blank" rel="noopener">Memcheck manual</a></li></ul></div></article><article class="q" id="t16" data-kind="debug" data-avail="tool"><header class="q-head"><span class="q-num"><a href="#t16" aria-label="Link to item 16">16</a></span><h3>massif and heaptrack: heap over time, and who holds the peak</h3><span class="tags"><span class="tag tag-kind">Look at it</span><span class="tag tag-tool" title="A program or crate you install">Tool</span></span></header><div class="short"><p class="short-label">In short</p><p>Both record the heap over a whole run. <code>valgrind --tool=massif</code> draws heap size over time and lists the call stacks holding memory at the peak. heaptrack does the same at much lower cost, by preloading a small library, and adds allocation counts, temporary allocations and leaks, with a GUI.</p></div><div class="details"><div class="hl"><pre><span></span><code>$ valgrind --tool=massif ./memlab push 1000000 &amp;&amp; ms_print massif.out.*     # graph trimmed
+    MB
+4.005^                                                                       #
+     |                                       ::::::::::::::::::::::::::::::::#
+     |                     :::::::::::::::::::                               #
+     |            ::::::::::                 :                               #
+     |     :::    :        :                 :                               #
+   0 +-----------------------------------------------------------------------&gt;Mi
+
+$ heaptrack ./memlab push 1000000 &amp;&amp; heaptrack_print heaptrack.memlab.*.zst
+calls to allocation functions: 37
+temporary memory allocations: 21
+peak heap memory consumption: 4.27M
+total memory leaked: 548B
+</code></pre></div>
+
+<p>The staircase in massif is the doubling from item 2: each step is a new buffer, and the old one is freed straight after.</p>
+<ul>
+<li>heaptrack's "temporary allocations" are blocks freed right after they were allocated. In Rust these are often <code>format!</code> in a hot path, a <code>Vec</code> built and dropped in a loop, or growth steps that <code>with_capacity</code> would avoid.</li>
+<li><code>heaptrack --pid &lt;pid&gt;</code> attaches to a running process, which helps when RSS climbs only in production-like runs.</li>
+<li>massif measures heap bytes, not RSS. Add <code>--pages-as-heap=yes</code> to measure mapped pages instead.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://valgrind.org/docs/manual/ms-manual.html" target="_blank" rel="noopener">Massif manual</a></li><li><a href="https://github.com/KDE/heaptrack" target="_blank" rel="noopener">heaptrack</a></li></ul></div></article><article class="q" id="t17" data-kind="debug" data-avail="rust"><header class="q-head"><span class="q-num"><a href="#t17" aria-label="Link to item 17">17</a></span><h3>AddressSanitizer: fast checks on a real build</h3><span class="tags"><span class="tag tag-kind">Look at it</span><span class="tag tag-rust" title="Rust language, std or rustc">Rust</span></span></header><div class="short"><p class="short-label">In short</p><p><code>RUSTFLAGS=-Zsanitizer=address</code> builds the binary with checks around every memory access and a guarded allocator. It catches use-after-free, out-of-bounds reads and double frees at about 2× the runtime, much faster than valgrind. It needs nightly and an explicit <code>--target</code>.</p></div><div class="details"><div class="hl"><pre><span></span><code>$ RUSTFLAGS=-Zsanitizer=address cargo +nightly run --bin uaf --target x86_64-unknown-linux-gnu
+==3692229==ERROR: AddressSanitizer: heap-use-after-free on address 0x7c1b969e0010
+READ of size 4 at 0x7c1b969e0010 thread T0
+    #0 in uaf::main src/bin/uaf.rs:6:29
+0x7c1b969e0010 is located 0 bytes inside of 16-byte region [0x7c1b969e0010,0x7c1b969e0020)
+freed by thread T0 here:
+    #0 in realloc
+    #1 in &lt;alloc::raw_vec::RawVecInner&gt;::finish_grow
+    #2 in &lt;alloc::raw_vec::RawVecInner&gt;::grow_amortized
+</code></pre></div>
+
+<p>The 16-byte region is the 4-slot buffer, freed by <code>push</code>'s growth step.</p>
+<ul>
+<li><code>--target</code> keeps the sanitizer flags off build scripts and proc macros, which run on the host.</li>
+<li>ASan includes LeakSanitizer on Linux: leaks are reported at exit. <code>-Zsanitizer=memory</code> (uninitialised reads) and <code>-Zsanitizer=thread</code> (data races) exist too, one at a time; MemorySanitizer also needs <code>-Zbuild-std</code>.</li>
+<li>Use ASan where unsafe code meets C: FFI, <code>-sys</code> crates, custom allocators. Pure safe Rust rarely needs it.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://doc.rust-lang.org/beta/unstable-book/compiler-flags/sanitizer.html" target="_blank" rel="noopener">Unstable book: sanitizers</a></li></ul></div></article><article class="q" id="t18" data-kind="debug" data-avail="rust"><header class="q-head"><span class="q-num"><a href="#t18" aria-label="Link to item 18">18</a></span><h3>Miri: run tests in an interpreter that knows the rules</h3><span class="tags"><span class="tag tag-kind">Look at it</span><span class="tag tag-rust" title="Rust language, std or rustc">Rust</span></span></header><div class="short"><p class="short-label">In short</p><p><code>cargo +nightly miri test</code> runs your tests in an interpreter of Rust's MIR that tracks every allocation and every borrow. It reports undefined behaviour, including the cases ASan cannot see: aliasing violations, misaligned pointers, invalid values. It is very slow and cannot run most FFI, so point it at your unsafe code's unit tests.</p></div><div class="details"><div class="hl"><pre><span></span><code>$ cargo +nightly miri run --bin uaf
+error: Undefined Behavior: memory access failed: alloc325 has been freed, so this pointer is dangling
+ --&gt; src/bin/uaf.rs:6:29
+  |
+6 |     println!(&quot;{}&quot;, unsafe { *first });
+  |                             ^^^^^^ Undefined Behavior occurred here
+help: alloc325 was allocated here:
+ --&gt; src/bin/uaf.rs:2:27
+help: alloc325 was deallocated here:
+ --&gt; src/bin/uaf.rs:5:5
+  |
+5 |     v.push(5);
+</code></pre></div>
+
+<p>Miri names the exact line that allocated the buffer and the <code>push</code> that freed it.</p>
+<ul>
+<li>Install with <code>rustup +nightly component add miri</code>. Run <code>cargo miri test</code> in CI for crates with <code>unsafe</code> blocks.</li>
+<li>Miri checks the Stacked Borrows or Tree Borrows aliasing model, so it can flag code that ASan and valgrind accept, for example writing through a <code>*mut</code> made from a <code>&amp;</code> reference.</li>
+<li>It runs the program as written, so it only finds UB on paths your tests take.</li>
+</ul><ul class="docs"><li class="docs-label">Docs</li><li><a href="https://github.com/rust-lang/miri" target="_blank" rel="noopener">Miri</a></li><li><a href="https://doc.rust-lang.org/reference/behavior-considered-undefined.html" target="_blank" rel="noopener">Reference: undefined behavior</a></li></ul></div></article></section>
+      <p class="empty" id="no-match" hidden>Nothing matches. Clear the search or change the filters.</p>
+      <div class="foot">Built 2026-12-14 from <a href="https://github.com/dommyrock/interview-resources/blob/main/memory/rust_memory.md" target="_blank" rel="noopener"><code>memory/rust_memory.md</code></a>.
+      Exact numbers (thresholds, growth steps, fault counts) depend on the allocator, the glibc version and the heap's state: rerun the commands on your machine.</div>
+    </main>
+  </div>
+</div>
+
+<script>
+(() => {
+  const body = document.body;
+  const articles = [...document.querySelectorAll('article.q')];
+  const sections = [...document.querySelectorAll('section.sec')];
+  const tocLinks = new Map([...document.querySelectorAll('.toc a[data-q]')].map(a => [a.dataset.q, a]));
+  const search = document.getElementById('q-search');
+  const count = document.getElementById('match-count');
+  const empty = document.getElementById('no-match');
+  const text = new Map(articles.map(a => [a, a.textContent.toLowerCase()]));
+  let kind = 'all', avail = 'all';
+  const filtering = () => kind !== 'all' || avail !== 'all' || search.value.trim() !== '';
+
+  function apply() {
+    const q = search.value.trim().toLowerCase();
+    let shown = 0;
+    for (const a of articles) {
+      const ok = (kind === 'all' || a.dataset.kind === kind) && (avail === 'all' || a.dataset.avail === avail) && (!q || text.get(a).includes(q));
+      a.hidden = !ok;
+      const link = tocLinks.get(a.id);
+      if (link) link.parentElement.hidden = !ok;
+      if (ok) shown++;
+    }
+    const f = filtering();
+    for (const s of sections) {
+      const hasCards = s.querySelector('article.q');
+      s.hidden = f && (!hasCards || !s.querySelector('article.q:not([hidden])'));
+    }
+    document.querySelectorAll('.toc-sec').forEach(li => {
+      li.hidden = f && !li.querySelector('li:not([hidden]) a[data-q]');
+    });
+    empty.hidden = shown !== 0;
+    count.textContent = shown === articles.length ? `${shown} topics` : `${shown} of ${articles.length}`;
+  }
+
+  function seg(id, set) {
+    const g = document.getElementById(id);
+    g.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      g.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+      set(b.dataset.v); apply();
+    });
+  }
+  seg('kind-seg', v => { kind = v; });
+  seg('avail-seg', v => { avail = v; });
+  const viewSeg = document.getElementById('view-seg');
+  viewSeg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    viewSeg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    body.classList.toggle('view-short', b.dataset.v === 'short');
+  });
+
+  search.addEventListener('input', apply);
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && document.activeElement !== search && !e.target.closest('input, textarea')) {
+      e.preventDefault(); search.focus();
+    } else if (e.key === 'Escape' && document.activeElement === search) {
+      search.value = ''; apply(); search.blur();
+    }
+  });
+
+  const toc = document.getElementById('toc');
+  const wide = window.matchMedia('(min-width: 980px)');
+  const syncToc = () => { if (wide.matches) toc.open = true; };
+  syncToc();
+  wide.addEventListener('change', syncToc);
+  toc.addEventListener('click', e => { if (e.target.closest('a') && !wide.matches) toc.open = false; });
+
+  if ('IntersectionObserver' in window) {
+    let current = null;
+    const io = new IntersectionObserver(entries => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        const link = tocLinks.get(en.target.id);
+        if (!link || link === current) continue;
+        current?.classList.remove('current');
+        link.classList.add('current');
+        current = link;
+      }
+    }, { rootMargin: '-20% 0px -70% 0px' });
+    articles.forEach(a => io.observe(a));
+  }
+
+  document.querySelectorAll('.details > .hl, .sec-intro > .hl').forEach(block => {
+    const pre = block.querySelector('pre'); if (!pre) return;
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'copy'; btn.textContent = 'Copy';
+    btn.addEventListener('click', () => {
+      const done = () => { btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = 'Copy'; }, 1400); };
+      const fallback = () => {
+        const range = document.createRange(); range.selectNodeContents(pre);
+        const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+        btn.textContent = 'Selected'; setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
+      };
+      try { navigator.clipboard.writeText(pre.innerText).then(done, fallback); } catch { fallback(); }
+    });
+    block.appendChild(btn);
+  });
+
+  apply();
+})();
+</script>
+
+</body>
+</html>

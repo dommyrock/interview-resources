@@ -7,6 +7,13 @@ Interview questions with short, practical answers, ordered from basic to advance
 | [`interview_questions_rust.md`](interview_questions_rust.md) | 34 Rust questions: ownership, traits, concurrency, async, unsafe, the build pipeline and macros |
 | [`interview_questions_architecture.md`](interview_questions_architecture.md) | 20 architecture questions: engineering practice, service design, distributed systems |
 
+Two standalone guides go deeper on one topic each:
+
+| Guide | What's in it |
+|---|---|
+| [`build-times/`](build-times/rust_build_times.md) | Measuring and cutting Rust build times: `--timings`, self-profile, linkers, profiles, caching, crate layout |
+| [`memory/`](memory/rust_memory.md) | One `Vec<i32>` from the stack to a page of RAM: growth, glibc malloc, `brk`/`mmap`, page faults, and the tools that show each layer (`/proc`, strace, perf, valgrind, heaptrack, dhat, ASan, Miri) |
+
 Each question opens with the short answer we want to hear from a candidate, followed by details for the interviewer: code, mermaid diagrams, follow-ups and doc links. Every file ends with a list of common misconceptions, each pointing to the question that covers it.
 
 ## Rendered pages
@@ -27,12 +34,15 @@ python3 build/build.py arch interview_questions_architecture.md artifacts/archit
   --sibling https://claude.ai/artifact/T8utwrMAVDWVQU35nkfZFG
 ```
 
-The standalone build-times guide in `build-times/` has its own generator, which reuses the template's CSS:
+The standalone guides in `build-times/` and `memory/` share one generator, which reuses the template's CSS. Each guide's title, tags and figures module are in `GUIDES` at the top of `build/build_guide.py`:
 
 ```sh
-python3 build/build_guide.py build-times/rust_build_times.md build-times/index.html
-python3 -m http.server 8000   # then open http://localhost:8000/build-times/
+python3 build/build_guide.py build-times build-times/rust_build_times.md build-times/index.html
+python3 build/build_guide.py memory memory/rust_memory.md memory/index.html
+python3 -m http.server 8000   # then open http://localhost:8000/build-times/ or /memory/
 ```
+
+The memory guide's numbers come from a small test program; rerun its commands before quoting them for another Rust, glibc or kernel version. Its figures are in `build/memory_figures.py`.
 
 `--sibling` sets the cross-link between the two pages. `build/extras.py` holds the page config and the custom infographics, and `build/template.html` holds the page's CSS and JS.
 
