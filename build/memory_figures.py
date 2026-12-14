@@ -261,6 +261,61 @@ def address_space() -> str:
 
 
 # ---------------------------------------------------------------------------
+# A tools container sharing the service container's PID namespace.
+
+def sidecar() -> str:
+    W, H = 800, 330
+    o = []
+    o.append('<rect x="20" y="278" width="766" height="40" rx="8" fill="var(--sunken)" stroke="currentColor" stroke-width="1.2"/>')
+    o.append('<text class="t-head" x="36" y="303">host kernel: one kernel, every container is a process on it</text>')
+    o.append('<rect x="20" y="36" width="574" height="222" rx="10" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-dasharray="6 4"/>')
+    o.append('<text class="t" x="34" y="28" fill="var(--accent-ink)">one PID namespace: --pid=container:&lt;service&gt;</text>')
+    # service container
+    o.append('<rect class="box" x="36" y="56" width="252" height="184" rx="8"/>')
+    o.append('<text class="t-head" x="50" y="80">service container</text>')
+    o.append('<text class="t-muted" x="50" y="100">distroless: no shell, no tools</text>')
+    o.append('<rect class="field" x="50" y="114" width="224" height="44" rx="5"/>')
+    o.append('<text class="t" x="60" y="134">PID 1  /usr/bin/service</text>')
+    o.append('<text class="t-muted" x="60" y="150">its own files and libraries</text>')
+    o.append('<text class="t-muted" x="50" y="186">root inside = your uid,</text>')
+    o.append('<text class="t-muted" x="50" y="202">or a non-root sub-uid</text>')
+    o.append('<text class="t-muted" x="50" y="226">unchanged: no rebuild</text>')
+    # tools container
+    o.append('<rect class="box" x="338" y="56" width="240" height="184" rx="8"/>')
+    o.append('<text class="t-head" x="352" y="80">tools container</text>')
+    o.append('<text class="t-muted" x="352" y="100">--cap-add SYS_PTRACE</text>')
+    for i, t in enumerate(["strace -p 1", "gdb -p 1", "cat /proc/1/smaps_rollup"]):
+        y = 114 + i * 34
+        o.append(f'<rect class="field" x="352" y="{y}" width="212" height="28" rx="5"/>')
+        o.append(f'<text class="t" x="362" y="{y + 19}">{t}</text>')
+    o.append('<text class="t-muted" x="352" y="230">--rm: gone when you exit</text>')
+    o.append('<path class="wire" d="M350,136 H278" marker-end="url(#sc-ah)"/>')
+    o.append('<text class="t-muted" x="313" y="128" text-anchor="middle" font-size="11">ptrace</text>')
+    # host
+    o.append('<rect class="box" x="610" y="56" width="176" height="184" rx="8"/>')
+    o.append('<text class="t-head" x="624" y="80">host</text>')
+    o.append('<text class="t-muted" x="624" y="100" font-size="11">outside the namespace</text>')
+    o.append('<rect class="field" x="624" y="114" width="150" height="44" rx="5"/>')
+    o.append('<text class="t" x="632" y="134">perf -p &lt;host pid&gt;</text>')
+    o.append('<text class="t-muted" x="632" y="150" font-size="11">counts, samples</text>')
+    o.append('<text class="t-muted" x="624" y="186" font-size="11">perf failed inside a</text>')
+    o.append('<text class="t-muted" x="624" y="202" font-size="11">rootless container</text>')
+    o.append('<path class="wire" d="M698,240 V268 H162 V244" marker-end="url(#sc-ah)" stroke-dasharray="4 3"/>')
+    svg = _svg(
+        W, H,
+        "Tracing a service from a tools container that shares its PID namespace",
+        "The service container and a tools container share one PID namespace, so the tools see the service as PID 1 and attach "
+        "with strace and gdb through ptrace. perf runs on the host and reaches the service by its host PID. Everything runs on one kernel.",
+        "".join(o), "sc",
+    )
+    cap = (
+        "<figcaption>The service container stays as it is. The tools container joins its PID namespace for as long as you trace, "
+        "and goes away with <code>--rm</code>. perf stays on the host, because performance events failed inside a rootless container.</figcaption>"
+    )
+    return f'<figure class="svgfig">{svg}{cap}</figure>'
+
+
+# ---------------------------------------------------------------------------
 # Question → tool. Card ids (#tN) match the markdown numbering.
 
 DECIDE = [
@@ -279,6 +334,12 @@ DECIDE = [
     ("Who holds memory at the peak? Is there a leak?",
      "Heap snapshots over time, with the call stack of each allocation.",
      '<a href="#t16">massif, heaptrack</a> · <a href="#t15">memcheck</a>'),
+    ("How do I trace a service inside a container?",
+     "A tools container in its PID namespace; perf from the host.",
+     '<a href="#t20">Sidecar</a> · <a href="#t21">toolbox, host perf</a>'),
+    ("The service uses jemalloc: why is heaptrack empty?",
+     "The Rust heap never calls <code>malloc</code>. Build without jemalloc, or ask jemalloc.",
+     '<a href="#t22">Why</a> · <a href="#t23">jemalloc tools</a>'),
     ("Use-after-free or out-of-bounds in unsafe code?",
      "Miri in tests, ASan on the real binary, memcheck without a rebuild.",
      '<a href="#t18">Miri</a> · <a href="#t17">ASan</a> · <a href="#t15">memcheck</a>'),
@@ -299,4 +360,5 @@ FIGURES = {
     "growth": growth(),
     "address_space": address_space(),
     "decide": decide(),
+    "sidecar": sidecar(),
 }

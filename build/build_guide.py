@@ -58,7 +58,7 @@ GUIDES = {
         "title": "Memory in Rust and Linux: one Vec&lt;i32&gt;, end to end",
         "eyebrow": "Guide · Memory layout and allocation",
         "lede": """What happens between <code>v.push(x)</code> and a page of RAM: the <code>Vec</code>'s three words, Rust's allocator, glibc's malloc, the kernel's virtual memory and page faults.
-    Then the tools that show each layer on Linux, and the ones that catch leaks and use-after-free. Every number on this page was measured, not taken from memory.""",
+    Then the tools that show each layer on Linux, the ones that catch leaks and use-after-free, how to use them on a service inside a container, and what changes when the service runs on jemalloc.""",
         "status": "Measured on Rust 1.100, glibc 2.40, Linux 6.17, x86-64 (December 2026)",
         "src": "memory/rust_memory.md",
         "noun": "topics",

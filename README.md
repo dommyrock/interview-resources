@@ -12,7 +12,7 @@ Two standalone guides go deeper on one topic each:
 | Guide | What's in it |
 |---|---|
 | [`build-times/`](build-times/rust_build_times.md) | Measuring and cutting Rust build times: `--timings`, self-profile, linkers, profiles, caching, crate layout |
-| [`memory/`](memory/rust_memory.md) | One `Vec<i32>` from the stack to a page of RAM: growth, glibc malloc, `brk`/`mmap`, page faults, and the tools that show each layer (`/proc`, strace, perf, valgrind, heaptrack, dhat, ASan, Miri) |
+| [`memory/`](memory/rust_memory.md) | One `Vec<i32>` from the stack to a page of RAM: growth, glibc malloc, `brk`/`mmap`, page faults, and the tools that show each layer (`/proc`, strace, perf, valgrind, heaptrack, dhat, ASan, Miri), on a service in a container, and with jemalloc |
 
 Each question opens with the short answer we want to hear from a candidate, followed by details for the interviewer: code, mermaid diagrams, follow-ups and doc links. Every file ends with a list of common misconceptions, each pointing to the question that covers it.
 

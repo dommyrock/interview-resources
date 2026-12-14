@@ -24,7 +24,7 @@ When the buffer is full, the next `push` has to get a bigger one. That request p
 
 FIGURE:layers
 
-### Six things to remember
+### Eight things to remember
 
 1. **`Vec` = pointer + capacity + length, 24 bytes.** The elements are in a separate heap buffer. `Vec::new()` allocates nothing.
 2. **Growth doubles the capacity.** A push is O(1) on average, but a growing push copies or moves the whole buffer. That move is why the borrow checker forbids a reference into a `Vec` across a `push`.
@@ -32,6 +32,8 @@ FIGURE:layers
 4. **The kernel hands out address ranges, not RAM.** `brk` and `mmap` only reserve virtual addresses. A physical page arrives on the first write to it, through a page fault.
 5. **Dropping frees, but RSS may stay.** Big buffers go back to the kernel at once with `munmap`. Small ones go back to glibc's free lists for reuse.
 6. **Each question has its tool.** `/proc` and `strace` show the mappings, `perf` the page faults, heaptrack and massif the heap over time, memcheck, ASan and Miri the bugs.
+7. **A container is just a process.** Bring the tools in a container that joins its PID namespace, and run perf from the host.
+8. **jemalloc hides the heap from malloc-based tools.** heaptrack, valgrind and ASan need a build on the system allocator; jemalloc has its own counters and heap profiles.
 
 ### Question → tool
 
@@ -115,7 +117,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;   // or tikv_jemallocato
 - An allocation is a `Layout`: size and alignment. `Vec<i32>` with capacity 8 asks for 32 bytes, alignment 4.
 - `GlobalAlloc` is a small `unsafe` trait: `alloc`, `dealloc`, optional `realloc`. Wrapping `System` in your own type is the easiest way to count or log allocations (item 9).
 - On out-of-memory, `Vec` calls `handle_alloc_error`, which aborts with `memory allocation of N bytes failed`. `try_reserve` returns an error instead.
-- jemalloc and mimalloc often help multi-threaded services with heavy allocation, mostly through less fragmentation and better per-thread caches. Measure before switching (items 14, 16).
+- jemalloc and mimalloc often help multi-threaded services with heavy allocation, mostly through less fragmentation and better per-thread caches. Measure before switching (items 14, 16). A different allocator also hides the heap from some tools: see the jemalloc notes (items 22, 23).
 
 **Docs:** [`GlobalAlloc`](https://doc.rust-lang.org/std/alloc/trait.GlobalAlloc.html) · [`System`](https://doc.rust-lang.org/std/alloc/struct.System.html) · [`Layout`](https://doc.rust-lang.org/std/alloc/struct.Layout.html)
 
@@ -377,7 +379,7 @@ On the use-after-free from item 3 (`cargo run --bin uaf`), memcheck reports `Inv
 
 - "Still reachable" at exit is normal for Rust: statics and the stdout buffer are never freed. Look at "definitely lost".
 - The heap summary also counts calls: `total heap usage: 37 allocs, 35 frees, 8,392,416 bytes allocated` for the 1,000,000 pushes. Valgrind counts each `realloc` as an alloc and a free.
-- Memcheck watches `malloc` and `free`. A binary with jemalloc or mimalloc as its global allocator hides most of its heap from it, and an ASan build can't run under valgrind at all. Valgrind is mostly a Linux tool; macOS support lags and Windows has none.
+- Memcheck watches `malloc` and `free`. A binary with jemalloc or mimalloc as its global allocator hides most of its heap from it (item 22), and an ASan build can't run under valgrind at all. Valgrind is mostly a Linux tool; macOS support lags and Windows has none.
 
 **Docs:** [Memcheck manual](https://valgrind.org/docs/manual/mc-manual.html)
 
@@ -408,6 +410,7 @@ The staircase in massif is the doubling from item 2: each step is a new buffer, 
 - heaptrack's "temporary allocations" are blocks freed right after they were allocated. In Rust these are often `format!` in a hot path, a `Vec` built and dropped in a loop, or growth steps that `with_capacity` would avoid.
 - `heaptrack --pid <pid>` attaches to a running process, which helps when RSS climbs only in production-like runs.
 - massif measures heap bytes, not RSS. Add `--pages-as-heap=yes` to measure mapped pages instead.
+- Both wrap `malloc`, so with jemalloc as the global allocator they see almost nothing of the Rust heap. Build without it, or use jemalloc's own heap profiles (items 22, 23).
 
 **Docs:** [Massif manual](https://valgrind.org/docs/manual/ms-manual.html) · [heaptrack](https://github.com/KDE/heaptrack)
 
@@ -433,6 +436,7 @@ The 16-byte region is the 4-slot buffer, freed by `push`'s growth step.
 - `--target` keeps the sanitizer flags off build scripts and proc macros, which run on the host.
 - ASan includes LeakSanitizer on Linux: leaks are reported at exit. `-Zsanitizer=memory` (uninitialised reads) and `-Zsanitizer=thread` (data races) exist too, one at a time; MemorySanitizer also needs `-Zbuild-std`.
 - Use ASan where unsafe code meets C: FFI, `-sys` crates, custom allocators. Pure safe Rust rarely needs it.
+- Build the ASan binary with the system allocator: ASan replaces `malloc`, and a jemalloc heap bypasses it (item 22).
 
 **Docs:** [Unstable book: sanitizers](https://doc.rust-lang.org/beta/unstable-book/compiler-flags/sanitizer.html)
 
@@ -463,3 +467,168 @@ Miri names the exact line that allocated the buffer and the `push` that freed it
 - It runs the program as written, so it only finds UB on paths your tests take.
 
 **Docs:** [Miri](https://github.com/rust-lang/miri) · [Reference: undefined behavior](https://doc.rust-lang.org/reference/behavior-considered-undefined.html)
+
+## 6 · Tracing a Rust service in a container
+
+A container is not a VM. The service in it is an ordinary process on your kernel, with its own view of process IDs, files, users and network. Every tool above still works on it. Three things change: you have to reach the process, you need permission to trace it, and slim images bring no tools, so you bring your own.
+
+FIGURE:sidecar
+
+### 19. What a container changes for tracing
+`concept` `linux`
+
+> **In short:** The service is a process in its own PID namespace, so it is PID 1 inside and some other PID on the host. Rootless podman maps the container's root to your own user; any other user in the container becomes an unprivileged ID on the host. Distroless and scratch images have no shell, so the tools have to run outside the service's container.
+
+Which tracer may attach, tested on rootless podman with SELinux enforcing. The target was a `sleep` in a Debian container:
+
+| The service runs as | Sidecar, no extra caps | Sidecar with `SYS_PTRACE` | gdb on the host | `podman unshare gdb` |
+|---|---|---|---|---|
+| root in the container: your uid on the host | yes | yes | yes | yes |
+| a non-root user, e.g. 65532: a sub-uid on the host | no | yes | attaches, but can't read memory | yes |
+
+- Find the host PID of a container's main process with `podman inspect -f '{{.State.Pid}}' <container>`.
+- The container's files are visible from the host at `/proc/<pid>/root/`, for example `/proc/<pid>/root/usr/bin/service`. perf and gdb read the binary's symbols from there.
+- Readable stack traces need symbols in the binary. A debug build has them. A release profile with `strip = true` removes them; add a profile that keeps them for profiling (`inherits = "release"`, `debug = true`, `strip = false`).
+- Tracing slows the process. strace makes every syscall several times slower, and gdb stops the process while it is attached. Health checks and timeouts may fire. Trace a stack you own, not a shared one.
+
+**Docs:** [`pid_namespaces(7)`](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html) · [`user_namespaces(7)`](https://man7.org/linux/man-pages/man7/user_namespaces.7.html) · [podman run `--pid`](https://docs.podman.io/en/latest/markdown/podman-run.1.html#pid-mode)
+
+### 20. Default: a tools container that joins the service's PID namespace
+`debug` `tool`
+
+> **In short:** Build one image with the tools, then start it with `--pid=container:<service>` and `--cap-add SYS_PTRACE`. It sees the service as PID 1 and can attach strace and gdb to it. Nothing is installed on the host, the service image stays as it is, and removing the tools is one `podman rmi`.
+
+```dockerfile
+# Containerfile.memtools: build once with `podman build -t memtools -f Containerfile.memtools .`
+FROM registry.fedoraproject.org/fedora:41
+RUN dnf -y install strace gdb heaptrack valgrind procps-ng && dnf clean all
+```
+
+```sh
+SVC=myproject_api_1     # the service's container name, from `podman ps`
+
+# Memory syscalls of the running service: brk, mmap, munmap, mremap, madvise
+podman run --rm -it --pid=container:$SVC --cap-add SYS_PTRACE memtools \
+  strace -f -e trace=memory -p 1
+
+# Backtraces of every thread, then detach
+podman run --rm -it --pid=container:$SVC --cap-add SYS_PTRACE memtools \
+  gdb -p 1 -batch -ex 'thread apply all bt'
+
+# Resident memory and peak, split into anonymous and file-backed
+podman run --rm --pid=container:$SVC --cap-add SYS_PTRACE memtools \
+  sh -c 'grep -E "VmRSS|VmHWM|RssAnon" /proc/1/status; cat /proc/1/smaps_rollup'
+```
+
+- gdb reads the service's binary and shared libraries through the process itself (its default `target:` sysroot), so the tools image doesn't need a copy of them.
+- heaptrack and valgrind start the program themselves; `heaptrack -p` attach needs its library inside the target's filesystem, so it does not work across containers. Run the service binary under them inside the tools container instead, with the same environment. For a jemalloc service they see little anyway: read item 22 first.
+- perf failed in a rootless container in our tests, even with `--security-opt seccomp=unconfined`. Use perf from the host (item 21).
+
+**Docs:** [podman run](https://docs.podman.io/en/latest/markdown/podman-run.1.html) · [`strace(1)`](https://man7.org/linux/man-pages/man1/strace.1.html) · [gdb: attach](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Attach.html)
+
+### 21. Alternatives: toolbox, and perf from the host
+`debug` `tool`
+
+> **In short:** On Fedora, `toolbox` gives you a container where `sudo dnf install` works without root on the host, and it shares the host's process list. perf works best straight from the host: it counts and records your own processes, including those in rootless containers that run as root inside.
+
+```sh
+# toolbox: tools in a container that sees every host process as you
+toolbox create memtools && toolbox enter memtools
+sudo dnf install -y strace gdb perf
+strace -f -e trace=memory -p "$(podman inspect -f '{{.State.Pid}}' $SVC)"
+
+# perf from the host: page faults and where they happen, for 30 seconds
+PID=$(podman inspect -f '{{.State.Pid}}' $SVC)
+perf stat -e page-faults,minor-faults,major-faults -p $PID -- sleep 30
+perf record -e page-faults -g -p $PID -- sleep 30 && perf report --stdio --no-children
+```
+
+- toolbox and host tools reach a container that runs as root inside, because that process is your user. For a service that runs as a non-root user, use the sidecar from item 20, or `podman unshare <tool>` on the host.
+- perf needs the `perf` package on the host. With `kernel.perf_event_paranoid = 2` it records user space only (`:u` events), which is enough for page faults per code path.
+- Pick by question. The sidecar is for syscalls, backtraces and live state, toolbox is for interactive digging with many tools, and host perf is for counting and sampling.
+
+**Docs:** [Fedora toolbox](https://docs.fedoraproject.org/en-US/fedora-silverblue/toolbox/) · [`perf-record(1)`](https://man7.org/linux/man-pages/man1/perf-record.1.html) · [`podman-unshare(1)`](https://docs.podman.io/en/latest/markdown/podman-unshare.1.html)
+
+## 7 · jemalloc notes
+
+Many Rust services swap the global allocator for jemalloc with the `tikv-jemallocator` crate, for less fragmentation in long-running, multi-threaded processes. That changes which tools in this guide can see the heap.
+
+### 22. Why heaptrack, valgrind and ASan miss a jemalloc heap
+`concept` `rust`
+
+> **In short:** heaptrack, massif, memcheck and ASan see the heap by intercepting `malloc` and `free`. On Linux, `tikv-jemallocator` builds jemalloc with its symbols renamed to `_rjem_malloc` and so on, so the Rust heap never calls `malloc` and the tools see only the few allocations C code makes. Build a profiling binary with the system allocator, or use jemalloc's own tools (item 23).
+
+| Tool | Sees a jemalloc heap? |
+|---|---|
+| strace, perf, gdb, `/proc` | yes: they watch syscalls, pages and memory, whatever the allocator |
+| heaptrack, massif, memcheck | no: they wrap `malloc`, which the Rust heap never calls |
+| ASan, Miri | no: ASan replaces `malloc`, and Miri stops at the first call into jemalloc's C code |
+| dhat-rs | replaces the global allocator itself, so it can't run alongside jemalloc |
+
+The usual fix is a cargo feature that is on by default, and off for profiling builds:
+
+```toml
+[features]
+default = ["jemalloc"]
+jemalloc = ["dep:tikv-jemallocator"]
+```
+
+```rust
+#[cfg(feature = "jemalloc")]
+#[global_allocator]
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+```
+
+`cargo build --no-default-features` then gives a binary on glibc's malloc that every tool can see.
+
+- What carries over to the jemalloc build: which code allocates, how often and how much. That is the same Rust code making the same calls.
+- What does not carry over: RSS, fragmentation and when freed memory goes back to the OS. Those belong to the allocator, so measure them on the jemalloc build with item 23.
+- The `unprefixed_malloc_on_supported_platforms` feature makes jemalloc define `malloc` itself. That does not fix the tools: the binary's own `malloc` wins over heaptrack's preloaded one. Valgrind can follow it with `--soname-synonyms=somalloc=NONE`.
+
+**Docs:** [tikv-jemallocator](https://docs.rs/tikv-jemallocator) · [tikv-jemalloc-sys features](https://github.com/tikv/jemallocator/tree/main/jemalloc-sys#features) · [Valgrind: `--soname-synonyms`](https://valgrind.org/docs/manual/manual-core.html#manual-core.rareopts)
+
+### 23. jemalloc's own tools: counters, runtime options and heap profiles
+`debug` `tool`
+
+> **In short:** jemalloc reports on itself. `tikv-jemalloc-ctl` reads its counters from inside the process. The `_RJEM_MALLOC_CONF` variable turns on a full report at exit, or tunes how fast freed memory goes back to the OS. With the `profiling` feature it writes sampled heap profiles that `jeprof` turns into call graphs.
+
+**Counters.** Turn on the `stats` feature, or jemalloc collects none:
+
+```rust
+use tikv_jemalloc_ctl::{epoch, stats};
+
+epoch::advance().unwrap();                  // the counters are a cached snapshot: refresh first
+let allocated = stats::allocated::read().unwrap();  // bytes the program holds
+let resident = stats::resident::read().unwrap();    // bytes of jemalloc's pages in RAM
+```
+
+| Counter | What it means |
+|---|---|
+| `allocated` | Bytes in live allocations: what the program holds |
+| `active` | Bytes in pages that hold live allocations |
+| `resident` | Bytes of jemalloc's pages in RAM: live data, metadata, and freed pages not yet given back. Closest to RSS |
+| `mapped` | Bytes in jemalloc's active mappings |
+| `retained` | Address space kept for reuse after its pages went back to the OS: not RSS |
+
+Log `allocated` and `resident` on a timer. Both climbing means the program keeps data. Only `resident` climbing means jemalloc holds freed pages; shorten `dirty_decay_ms` and `muzzy_decay_ms`, or turn on `background_thread:true` so pages go back sooner.
+
+**Runtime options.** The prefixed build reads `_RJEM_MALLOC_CONF`, not `MALLOC_CONF`:
+
+```sh
+_RJEM_MALLOC_CONF=stats_print:true ./service                 # full statistics report at exit
+_RJEM_MALLOC_CONF=dirty_decay_ms:1000,background_thread:true ./service
+```
+
+**Heap profiles.** Build with the `profiling` feature of `tikv-jemallocator`, then:
+
+```sh
+# Sample about one allocation per 512 KiB (2^19 bytes, the default), write a profile at exit
+_RJEM_MALLOC_CONF=prof:true,lg_prof_sample:19,prof_final:true,prof_prefix:/tmp/jeprof ./service
+jeprof --svg ./service /tmp/jeprof.*.heap > heap.svg            # call graph of live bytes
+```
+
+- `jeprof` is a script that ships with jemalloc, in most distributions' jemalloc package. It needs the binary with symbols.
+- `lg_prof_interval:30` writes a profile every 1 GiB allocated, `prof_gdump:true` at each new peak. For a long-running service, the `jemalloc_pprof` crate dumps a profile on demand in pprof format, to serve from a debug HTTP endpoint.
+- Sampling keeps the cost low enough for a staging service. Each profile shows live bytes per call stack, which is what massif shows for glibc.
+
+**Docs:** [tikv-jemalloc-ctl](https://docs.rs/tikv-jemalloc-ctl) · [jemalloc options](https://jemalloc.net/jemalloc.3.html) · [jemalloc heap profiling](https://github.com/jemalloc/jemalloc/wiki/Use-Case%3A-Heap-Profiling) · [jemalloc_pprof](https://docs.rs/jemalloc_pprof)
